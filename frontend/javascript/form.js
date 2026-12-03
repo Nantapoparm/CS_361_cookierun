@@ -221,7 +221,9 @@ function sideHtml() {
       <div class="big"><b>${num(done + h)}</b><span>/ ${num(max)} ชม.</span>
         <span class="tag remain ${left < 0 ? 'warn' : 'ok'}">${left < 0 ? `เกิน ${num(-left)} ชม.` : `เหลือ ${num(left)} ชม.`}</span></div>
       <div class="split"><div>เบิกแล้ว<b>${num(done)} ชม.</b></div><div>รอบนี้<b>${num(h)} ชม.</b></div></div>
-      <p class="muted section-gap">${block ? 'เกินเพดานรวม — ยกเลิกการติ๊กบางคาบก่อนยื่น' : perCourseCap(user.role) ? 'ระบบจะเตือนเมื่อเกินเพดาน' : `${num(r.ratePerHour)} บาท/ชม. · ระบบไม่ให้ยื่นเกินเพดานรวม`}</p>
+      ${left < 0 && !block
+        ? `<div class="section-gap">${alertHtml('danger', `<b>เกินเพดาน ${num(-left)} ชม.</b> — ยกเลิกการติ๊กบางคาบก่อนยื่น`)}</div>`
+        : `<p class="muted section-gap">${block ? 'เกินเพดานรวม — ยกเลิกการติ๊กบางคาบก่อนยื่น' : perCourseCap(user.role) ? 'ระบบจะเตือนเมื่อเกินเพดาน' : `${num(r.ratePerHour)} บาท/ชม. · ระบบไม่ให้ยื่นเกินเพดานรวม`}</p>`}
     </section>
     <div class="side-btns">${buttons}</div>`;
 }

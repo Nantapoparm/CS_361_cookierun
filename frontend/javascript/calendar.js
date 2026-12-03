@@ -262,7 +262,7 @@ function periodForm(e, date) {
     <div class="field"><label for="fDate">วันที่</label><input type="date" id="fDate" value="${esc(e?.date || date || todayIso())}" required></div>
     <div class="field"><span class="lbl">เวลา</span>
       <div class="time2"><input type="time" id="fStart" aria-label="เวลาเริ่ม" value="${esc(e?.startTime || c.startTime || '09:00')}"><span>–</span><input type="time" id="fEnd" aria-label="เวลาสิ้นสุด" value="${esc(e?.endTime || c.endTime || '12:00')}"></div>
-      <span class="hint" id="fHours"></span></div>
+      <span class="hint" id="fHours"></span><span class="hint warn-text" id="fOverlap" role="status" hidden></span></div>
     <div class="field full"><span class="lbl">ประเภทคาบ</span>
       <div class="opts">${radio('fKind', 'regular', 'ตามตาราง', kind === 'regular')}${radio('fKind', 'makeup', 'สอนชดเชย', kind === 'makeup')}${radio('fKind', 'cancelled', 'งดสอน (ไม่นับชั่วโมง)', kind === 'cancelled')}</div></div>
     ${isNew ? `<div class="field full repeat">
@@ -282,10 +282,19 @@ function workForm(e, date) {
     <div class="field"><label for="fDate">วันที่</label><input type="date" id="fDate" value="${esc(e?.date || date || todayIso())}"></div>
     <div class="field"><span class="lbl">เวลาเข้า – ออก</span>
       <div class="time2"><input type="time" id="fStart" aria-label="เวลาเข้า" value="${esc(e?.startTime || c.startTime || '13:00')}"><span>–</span><input type="time" id="fEnd" aria-label="เวลาออก" value="${esc(e?.endTime || c.endTime || '17:00')}"></div>
-      <span class="hint" id="fHours"></span></div>
+      <span class="hint" id="fHours"></span><span class="hint warn-text" id="fOverlap" role="status" hidden></span></div>
     <div class="field full"><label for="fDesc">หมายเหตุ (พิมพ์ลงแบบฟอร์ม ไม่เกิน 50 ตัวอักษร)</label>
       <input id="fDesc" maxlength="50" value="${esc(e?.Remark || '')}"></div>
   </div>`;
+}
+
+// FB-02: หาคาบ/วันทำงานอื่นของผู้ใช้ที่เวลาทับกัน (ทุกภาค เดือนเดียวกัน ไม่นับคาบงดสอนและรายการที่กำลังแก้)
+async function findOverlap(date, start, end, exceptId) {
+  if (!date || hoursBetween(start, end) <= 0) return null;
+  const ym = date.slice(0, 7);
+  const lists = await Promise.all(SESSIONS.map((s) => fetchMonth(ym, false, s.id).catch(() => null)));
+  return lists.filter(Boolean).flatMap(eventsOf).find((x) => x.date === date && x.kind !== 'cancelled' &&
+    String(x.id) !== String(exceptId ?? '') && hhmm(x.startTime) < hhmm(end) && hhmm(start) < hhmm(x.endTime)) || null;
 }
 
 let savedSession = null;
@@ -309,6 +318,17 @@ async function openEditor(e, date) {
       const hours = () => { const h = hoursBetween(q('#fStart').value, q('#fEnd').value); q('#fHours').textContent = h > 0 ? `ระบบคำนวณ ${num(h)} ชั่วโมง` : 'เวลาสิ้นสุดต้องหลังเวลาเริ่ม'; };
       ['#fStart', '#fEnd'].forEach((s) => q(s).addEventListener('input', hours));
       hours();
+      // เตือน (ไม่บล็อก) เมื่อเวลาทับกับคาบอื่นในวันเดียวกัน
+      let seq = 0;
+      const overlap = async () => {
+        const n = ++seq;
+        const hit = await findOverlap(q('#fDate').value, q('#fStart').value, q('#fEnd').value, e?.id);
+        if (n !== seq) return;
+        q('#fOverlap').hidden = !hit;
+        if (hit) q('#fOverlap').textContent = `⚠ เวลาชนกับ${student() ? (hit.courseName || 'งาน') : courseShort(hit)} ${timeRange(hit.startTime, hit.endTime)} ในวันเดียวกัน — ตรวจสอบก่อนบันทึก`;
+      };
+      ['#fDate', '#fStart', '#fEnd'].forEach((s) => q(s).addEventListener('change', overlap));
+      overlap();
       const syncCourse = () => {
         const c = pickCourses[q('#fCourse').value] || {};
         if (q('#fSec')) q('#fSec').value = c.section || '-';

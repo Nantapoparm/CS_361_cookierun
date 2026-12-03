@@ -81,6 +81,7 @@ body.app .content { max-width: var(--app-max); }
 .field.error :is(input, select, textarea) { border-color: var(--danger); }
 .field .hint { font-size: 12px; color: var(--ink-faint); }
 .field.error .hint { color: var(--danger); }
+.field .hint.warn-text { color: var(--danger); }
 
 /* ---------- กล่องข้อความ (หมายเหตุ / ส่งกลับ / สำเร็จ / ขั้นตอนถัดไป) ---------- */
 
