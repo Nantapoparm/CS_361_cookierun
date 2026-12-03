@@ -1,0 +1,5 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,GET /schedule,HTTPError('429 Client Error: Too Many Requests for url: GET /schedule'),8,2026-11-18T08:58:35Z,2026-11-18T08:58:39Z
+GET,GET /claims,HTTPError('429 Client Error: Too Many Requests for url: GET /claims'),2124,2026-11-18T08:56:37Z,2026-11-18T09:04:30Z
+GET,GET /claims/{id},HTTPError('429 Client Error: Too Many Requests for url: GET /claims/{id}'),1967,2026-11-18T08:56:34Z,2026-11-18T09:04:30Z
+POST,POST /schedule,HTTPError('429 Client Error: Too Many Requests for url: POST /schedule'),877,2026-11-18T08:56:35Z,2026-11-18T09:04:30Z
