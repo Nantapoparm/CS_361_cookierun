@@ -27,10 +27,10 @@
 
 | Method | Route | หน้าที่ | Lambda | Status ที่คืน |
 |---|---|---|---|---|
-| GET | `/schedule?month=YYYY-MM` | คาบของเดือน + รายวิชาของภาคนั้น | `cookierun-getSchedule` | 200, 400 |
-| POST | `/schedule` | เพิ่มคาบ คาบเดียวหรือซ้ำทุกสัปดาห์ถึง `repeatUntil` ประเภทคาบดูจาก `description` | `cookierun-postSchedule` | 200, 400 |
-| PUT | `/schedule/{id}` | แก้คาบของตนเอง ทำเครื่องหมายงดสอนด้วย `description: cancelled` | `cookierun-putSchedule` | 200, 400, 404 |
-| DELETE | `/schedule/{id}` | ลบคาบของตนเอง | `cookierun-deleteSchedule` | 200, 400, 404 |
+| GET | `/schedule?month=YYYY-MM&sessionId=` | คาบของเดือนใน session ที่เลือก + รายวิชาของภาคนั้น (`sessionId` หรือ `session` บังคับ) | `cookierun-getSchedule` | 200, 400 |
+| POST | `/schedule` | เพิ่มคาบ คาบเดียวหรือซ้ำทุกสัปดาห์ถึง `repeatUntil` ประเภทคาบดูจาก `description` (`sessionId` บังคับ) | `cookierun-postSchedule` | 200, 400, 409 |
+| PUT | `/schedule/{id}` | แก้คาบของตนเอง ทำเครื่องหมายงดสอนด้วย `description: cancelled` | `cookierun-putSchedule` | 200, 400, 404, 409 |
+| DELETE | `/schedule/{id}` | ลบคาบของตนเอง | `cookierun-deleteSchedule` | 200, 400, 404, 409 |
 | POST | `/claims/autofill` | ร่างรายการงานจากปฏิทิน (ยังไม่สร้างคำขอ หน้าเว็บสร้างต่อด้วย `POST /claims`) | `cookierun-autofillClaim` | 200, 400, 404 |
 | PUT | `/claims/{id}/print-method` | เปลี่ยนช่องทางยื่น | `cookierun-claimWorkflow` | 200, 400, 404 |
 | GET | `/claims/{id}/actions` | ประวัติการดำเนินการของคำขอ (`claims_histories`) | `cookierun-claimWorkflow` | 200, 404 |
@@ -52,6 +52,20 @@
 - ไม่มี Route `/work-days` และ `/current-period`: วันทำงานของนักศึกษาช่วยงานใช้ `/schedule` ร่วมกับอาจารย์ / TA และหน้าเว็บคำนวณรอบการเบิกปัจจุบันจากวันที่เอง
 
 *(ตัวอย่าง Request/Response ของทุก Route สามารถดูได้ในไฟล์ `openapi.yaml` ฟิลด์ `example`)*
+
+### 1.3 สิ่งที่เพิ่มใน `openapi.yaml` 3.4.0
+
+ไม่มี Route ใหม่ เพิ่ม field / error ใน Route เดิม (รายละเอียดและตัวอย่างอยู่ใน `openapi.yaml`)
+
+| Route | สิ่งที่เพิ่ม |
+|---|---|
+| `GET /schedule` | ต้องส่ง `sessionId` คาบมี `cancelledHistoryId`, `cancelledStartTime`, `makeupHours`, `remainingMakeupHours` และมี `holidays[]` ของเดือน |
+| `POST /schedule` | ต้องส่ง `sessionId` คาบชดเชยต้องส่ง `cancelledHistoryId` (`400`) ชดเชยเกินชั่วโมงที่งดหรือเวลาทับคาบอื่นได้ `409` วันหยุด: คาบเดียวได้ `400` ซ้ำทุกสัปดาห์ข้ามสัปดาห์นั้นและคืน `skippedHolidays[]` |
+| `PUT /schedule/{id}` | กฎคาบชดเชยและเวลาทับเหมือน `POST` (ไม่นับคาบตัวเอง) คาบที่งดแก้ได้แค่ยกเลิกงด ย้ายไปวันหยุดได้ `400` |
+| `POST /claims/autofill` | ไม่ดึงคาบปกติที่ตรงวันหยุด |
+| `POST /claims/{id}/submit` | ยื่นสำเร็จแล้วส่งอีเมลแจ้งเจ้าหน้าที่ผ่าน SNS (async ไม่กระทบ response) |
+
+เวลาทับในปฏิทินเลือกบล็อก (`409`) แทนการเตือน เพราะ `createClaim` / `updateClaim` ปฏิเสธคาบที่เวลาซ้อนอยู่แล้ว และปฏิทินเป็นจุดเดียวที่กันการเบิกชั่วโมงเดียวกันข้ามวิชาได้
 
 ### รูปแบบ Response มาตรฐาน (เหมือนกันทุก Route)
 
@@ -267,7 +281,7 @@ API_ID=39eee8bl4b bash backend/api/scripts/bind-lambdas.sh
 
 ## 6. เปิดใช้ JWT Authorizer (V3)
 
-> หลังขั้นที่ 2 หน้าเว็บ V2 บน CloudFront จะได้ `401` ทุก Route จนกว่าหน้า Login (#75) จะ deploy ควรนัดเวลากับทีมก่อน
+> หลังขั้นที่ 2 หน้าเว็บ V2 บน CloudFront จะได้ `401` ทุก Route จนกว่าหน้า Login จะ deploy ควรนัดเวลากับทีมก่อน
 
 รันใน AWS CloudShell (ต้องเปิด `ALLOW_USER_PASSWORD_AUTH` ใน App Client ก่อน จึงจะใช้ `get-token.sh` ได้)
 
@@ -379,9 +393,47 @@ CloudWatch ช่วงที่ทดสอบ: Lambda `ConcurrentExecutions` �
 - Alarm concurrency ทำงานจริง: เครื่องเดียวยิง 40 พร้อมกันก็ทำให้ Lambda ใช้ 8 จาก 10 ช่อง ถ้ามีผู้ใช้จริงเพิ่มเข้ามาพร้อมกันจะเริ่มชนโควตา ซึ่งยืนยันว่าโควตา 10 คือข้อจำกัดหลักของระบบ
 - smoke test (`RUN_ROUTES=1`, token admin) หลังตั้ง Throttling ไม่มี route ใดได้ 429 (55/56 ผ่าน ข้อที่ไม่ผ่านคือ `DELETE /schedule/{id}` ได้ 500 เพราะ Lambda ต่อ RDS ไม่ได้ (timeout) ตอน cold start ไม่เกี่ยวกับ Throttling)
 
-### 7.4 สิ่งที่ต้องทำเมื่อใช้งานจริง (นอกขอบเขตของ API)
+### 7.4 หลังได้โควตา Lambda เพิ่ม (2026-12-03)
 
-- ขอเพิ่มโควตา Lambda concurrency เป็น 1000 ผ่าน Service Quotas แล้วปรับ rate/burst ตามผล load test
-- ใช้ RDS Proxy หรือขยาย instance เมื่อ concurrency สูงขึ้น เพื่อไม่ให้ connection ของ RDS เต็ม
-- ใส่ Lambda ไว้หลาย subnet หลาย AZ (ปัจจุบัน 15 จาก 17 ฟังก์ชันอยู่ `us-east-1a` subnet เดียว) และพิจารณา RDS Multi-AZ
-- หน้าเว็บลองใหม่อัตโนมัติเมื่อได้ `429`
+**โควตา** Lambda concurrency (`L-B99A9384`) ได้ 1000 แล้ว (คำขอ 2026-11-18 สถานะ `CASE_CLOSED`)
+
+```bash
+aws service-quotas list-requested-service-quota-change-history --service-code lambda --region us-east-1 --query 'RequestedQuotas[].[QuotaName,DesiredValue,Status,Created]' --output table
+aws lambda get-account-settings --region us-east-1 --query AccountLimit.ConcurrentExecutions
+```
+
+**คอขวดถัดไป** คือ connection ของ RDS `db.t3.micro` (`max_connections` ราว 60–85, Lambda 1 ตัวถือ 1 connection) ทีมเลือกไม่ใช้ RDS Proxy เพราะการใช้งานจริงยังห่างจากเพดาน จึงคุม burst ที่ API และตั้ง alarm เตือนแทน
+
+**ค่าที่ตั้งบน AWS** (รัน `set-throttling.sh` และ `setup-alarms.sh` เมื่อ 2026-12-03 12:08 UTC)
+
+| รายการ | ก่อน | หลัง |
+|---|---|---|
+| Throttling ทุก route | 40 req/s burst 40 | 50 req/s burst 50 (ต่ำกว่า connection ของ RDS) |
+| Throttling `GET /claims/{id}/pdf` | 1 req/s burst 2 | 2 req/s burst 5 |
+| Alarm `cookierun-lambda-concurrency-high` | ≥ 8 | ≥ 50 (ใช้ค่าที่ต่ำกว่าระหว่าง 80% ของโควตา กับ `DB_CONN_AT`) |
+| Alarm `cookierun-rds-connections-high` | – | `DatabaseConnections` ≥ 50 (ใหม่) |
+
+```bash
+aws apigatewayv2 get-stage --api-id 39eee8bl4b --stage-name '$default' --query '{Default:DefaultRouteSettings,Routes:RouteSettings}'
+aws cloudwatch describe-alarms --alarm-name-prefix cookierun- --query 'MetricAlarms[].[AlarmName,StateValue,Threshold]' --output table
+```
+
+**ผล load test** (2026-12-03 12:15 UTC, `GET /admin/claims` ยิงจากเครื่องในไทย)
+
+```bash
+ROUTE=/admin/claims LEVELS="10 20 30 40 60" bash backend/api/tests/load-test.sh
+```
+
+| พร้อมกัน | request | 2xx | 429 | 5xx | p50 (s) | p95 (s) | max (s) |
+|---|---|---|---|---|---|---|---|
+| 10 | 50 | 50 | 0 | 0 | 0.99 | 1.09 | 1.33 |
+| 20 | 100 | 100 | 0 | 0 | 0.98 | 1.05 | 1.11 |
+| 30 | 150 | 150 | 0 | 0 | 0.96 | 1.17 | 1.78 |
+| 40 | 200 | 200 | 0 | 0 | 0.94 | 1.01 | 1.05 |
+| 60 | 300 | 300 | 0 | 0 | 0.96 | 1.05 | 1.12 |
+
+CloudWatch ช่วงเทสต์: API `5xx` 0, Lambda `Throttles` 0 / `Errors` 0, Lambda รันพร้อมกันสูงสุด 7, RDS connection สูงสุด 12, RDS CPU สูงสุด 5.9%, `IntegrationLatency` เฉลี่ย 27 ms alarm ทั้ง 5 ตัว OK
+
+- ก่อนปรับ (หัวข้อ 7.3) ที่ 30 และ 40 พร้อมกันได้ 429 13 และ 27 ครั้ง รอบนี้ถึง 60 พร้อมกันไม่มี 429 / 5xx
+- เวลาตอบราว 1 วินาทีส่วนใหญ่เป็นเครือข่ายไทยถึง `us-east-1` ฝั่งระบบใช้เฉลี่ย 27 ms
+- เครื่องเดียวยิงได้ราว 60 req/s จึงยังไม่ถึงจุดที่ได้ 429 หรือ RDS เต็ม ต้องยิงจาก `us-east-1` หรือหลายเครื่องถ้าจะหาเพดานจริง
