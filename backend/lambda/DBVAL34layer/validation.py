@@ -671,7 +671,7 @@ def apply_transition(conn, claim_id, action, actor_user_id, actor_is_admin=False
         if stamp_day:
             cur.execute(
                 "UPDATE claims SET statusId = %s, dayClaim = %s WHERE claimId = %s",
-                (to_status_id, now_bangkok().date(), claim_id),
+                (to_status_id, now_bangkok(), claim_id),
             )
         else:
             cur.execute(
