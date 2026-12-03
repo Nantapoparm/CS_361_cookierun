@@ -89,11 +89,12 @@ async function receive(id, box) {
     title: self ? `รับเอกสาร #${id}?` : `${c.requesterName} เซ็นแล้ว?`,
     lead: self ? 'ยืนยันว่าเทียบกับฉบับที่ตรวจผ่านแล้ว และลายเซ็นปากกาน้ำเงินครบทุกแถว' : 'ยืนยันว่าผู้ขอเซ็นเอกสารที่พิมพ์ไว้ครบทุกแถวแล้ว',
     okText: self ? 'รับเอกสารแล้ว' : 'เซ็นแล้ว',
-    onOk: async () => { try { Object.assign(c, await api.receiveDocs(id)); } catch (err) { throw new Error(errorText(err)); } }
+    // API ตอบแค่ข้อความและสถานะ (ไม่มี claimId) → ไม่ทับข้อมูลแถว แล้วโหลดรายการใหม่หลังบันทึก
+    onOk: async () => { try { await api.receiveDocs(id); } catch (err) { throw new Error(errorText(err)); } }
   });
   if (!ok) { box.checked = false; return; }
   toast(`${self ? 'ติ๊กรับเอกสาร' : 'บันทึกเซ็นแล้ว'} #${id} แล้ว · ระบบแจ้งผู้ขอให้อัตโนมัติ`);
-  render();
+  await load();
 }
 
 async function printRows(ids) {

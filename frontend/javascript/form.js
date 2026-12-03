@@ -332,7 +332,8 @@ function bind() {
 }
 
 function bindSide() {
-  $('btnSave')?.addEventListener('click', async () => { if (await save()) toast(`บันทึกร่าง #${claim.claimId} แล้ว`); });
+  // บันทึกร่างแล้วไปหน้ารายละเอียดคำขอ ซึ่งบอกขั้นตอนถัดไป (ไปยื่นคำขอ)
+  $('btnSave')?.addEventListener('click', async () => { if (await save()) location.href = `detail.html?id=${encodeURIComponent(claim.claimId)}&saved=1`; });
   $('btnPreview')?.addEventListener('click', () => {
     if (!checkedRows().length) { toast('กรุณาเลือกอย่างน้อย 1 รายการ', true); return; }
     clearTimeout(saveTimer);

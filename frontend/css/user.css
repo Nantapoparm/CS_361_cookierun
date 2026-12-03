@@ -118,6 +118,8 @@
 
 /* มือถือ: รายการรายวัน */
 .cal-list { display: none; }
+.cal-empty-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px; padding: 12px 14px; font-size: 13.5px; color: var(--ink-muted); background: var(--gold-soft); border: 1px solid var(--gold-line); border-radius: var(--radius-sm); }
+.cal-empty-hint b { color: var(--ink); }
 .cal-day { padding: 14px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .cal-day.today { background: #fbfcfd; }
 .cal-day-h { display: flex; align-items: center; gap: 10px; font-size: 14px; }

@@ -23,7 +23,8 @@ const courseOptions = (list, ci, label) => list.length
   ? list.map((x, i) => `<option value="${i}"${i === ci ? ' selected' : ''}>${esc(label(x))}</option>`).join('')
   : '<option value="">ไม่มีรายวิชาในภาคนี้</option>';
 const periodLabel = (x) => (user.role === 'ta' ? courseSec(x) : courseFull(x));
-const workLabel = (x) => x.courseName;
+// นศ.ช่วยงาน: แสดงรหัสวิชาคู่ชื่อวิชาเหมือนอาจารย์ (งานที่ไม่มีรหัสวิชาแสดงแค่ชื่อ)
+const workLabel = (x) => courseFull(x) || x.courseName;
 // รายวิชาของ session ในเดือนที่เลือก (ใช้ cache เดียวกับปฏิทิน)
 async function sessionCourses(sid, ym) {
   const d = await fetchMonth(ym, false, sid);
@@ -125,9 +126,7 @@ function render() {
   events.forEach((e) => (byDay[e.date] ||= []).push(e));
   const today = todayIso();
 
-  if (!events.length && !courses.length) {
-    renderEmpty();
-  } else {
+  {
     const head = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'].map((d) => `<div class="cal-dow">${d}</div>`).join('');
     const cells = days.map((d) => {
       const out = view === 'month' && d.slice(0, 7) !== month;
@@ -143,7 +142,9 @@ function render() {
         ${(byDay[d] || []).map(evHtml).join('') || '<p class="cal-none">ยังไม่มีรายการ</p>'}
         <button type="button" class="cal-add" data-add="${d}">+ เพิ่มในวันนี้</button>
       </li>`).join('') || `<li class="cal-none">เดือนนี้ยังไม่มีรายการ</li>`;
-    $('cal').innerHTML = `<div class="cal-grid ${view}">${head}${cells}</div><ul class="cal-list">${list}</ul>`;
+    // ยังไม่มีคาบ: แสดงคำแนะนำเหนือปฏิทิน แต่ยังวาดตารางเดือนเพื่อให้เห็นวันหยุด
+    const hint = !events.length && !courses.length ? emptyHint() : '';
+    $('cal').innerHTML = `${hint}<div class="cal-grid ${view}">${head}${cells}</div><ul class="cal-list">${list}</ul>`;
   }
   renderSide();
 }
@@ -156,13 +157,12 @@ function weekTitle() {
     : `${a.getDate()} ${TH_MON[a.getMonth()]} – ${b.getDate()} ${TH_MON[b.getMonth()]} ${be(b.getFullYear())}`;
 }
 
-// ST2 — ยังไม่มีคาบ (และไม่รู้รายวิชา): ให้เพิ่มคาบแรกแล้วติ๊กทุกสัปดาห์
-function renderEmpty() {
+// ST2 — ยังไม่มีคาบ (และไม่รู้รายวิชา): บอกให้เพิ่มคาบแรกแล้วติ๊กทุกสัปดาห์
+function emptyHint() {
   const what = student() ? 'วันทำงาน' : 'คาบสอน';
-  $('cal').innerHTML = `<div class="state"><span class="ic" aria-hidden="true">📅</span>
-    <h3>ยังไม่มี${what}ในปฏิทิน</h3>
-    <p>${student() ? 'เพิ่มวันทำงานหรือลงเวลาวันนี้ ระบบจะรวมชั่วโมงให้ตอนสร้างคำขอ' : 'เพิ่มคาบแรกของแต่ละวิชาแล้วติ๊ก “ใช้กับทุกสัปดาห์ถัดไปในภาค” ระบบจะสร้างคาบรายสัปดาห์ให้ทั้งภาค'}</p>
-    <button type="button" class="btn" data-add="${todayIso()}">+ เพิ่ม${what}เอง</button></div>`;
+  const tip = student() ? 'เพิ่มวันทำงานหรือลงเวลาวันนี้ ระบบจะรวมชั่วโมงให้ตอนสร้างคำขอ'
+    : 'เพิ่มคาบแรกของแต่ละวิชาแล้วติ๊ก “ใช้กับทุกสัปดาห์ถัดไปในภาค” ระบบจะสร้างคาบรายสัปดาห์ให้ทั้งภาค';
+  return `<div class="cal-empty-hint"><b>ยังไม่มี${what}ในปฏิทิน</b> ${tip}</div>`;
 }
 
 /* ---------- กล่องด้านข้าง ---------- */
@@ -274,6 +274,8 @@ function periodForm(e, date, preset) {
   const isNew = !e;
   // เพิ่มคาบใหม่ = ตามตาราง ; สอนชดเชย เฉพาะเมื่อกด "+ สอนชดเชย" จากคาบงดสอน
   const kind = e?.kind || (preset?.cancelled ? 'makeup' : 'regular');
+  // TA ไม่มีการสอนชดเชย (สัมภาษณ์เจ้าหน้าที่ 9 ต.ค.) → ซ่อนตัวเลือก เว้นแต่คาบเดิมเป็นสอนชดเชยอยู่แล้ว
+  const canMakeup = user.role !== 'ta' || kind === 'makeup';
   const ci = e ? pickIdx(e) : preset?.cancelled ? pickIdx(preset.cancelled) : 0;
   const c = pickCourses[ci] || {};
   return `<div class="form-2">
@@ -288,7 +290,7 @@ function periodForm(e, date, preset) {
       <div class="time2"><input type="time" id="fStart" aria-label="เวลาเริ่ม" value="${esc(e?.startTime || c.startTime || '09:00')}"><span>–</span><input type="time" id="fEnd" aria-label="เวลาสิ้นสุด" value="${esc(e?.endTime || c.endTime || '12:00')}"></div>
       <span class="hint" id="fHours"></span><span class="hint warn-text" id="fOverlap" role="status" hidden></span></div>
     <div class="field full"><span class="lbl">ประเภทคาบ</span>
-      <div class="opts">${radio('fKind', 'regular', 'ตามตาราง', kind === 'regular')}${radio('fKind', 'makeup', 'สอนชดเชย', kind === 'makeup')}${radio('fKind', 'cancelled', 'งดสอน (ไม่นับชั่วโมง)', kind === 'cancelled')}</div>
+      <div class="opts">${radio('fKind', 'regular', 'ตามตาราง', kind === 'regular')}${canMakeup ? radio('fKind', 'makeup', 'สอนชดเชย', kind === 'makeup') : ''}${radio('fKind', 'cancelled', 'งดสอน (ไม่นับชั่วโมง)', kind === 'cancelled')}</div>
       ${e?.kind === 'cancelled' ? `<span class="hint">คาบงดสอนแก้วิชา วัน และเวลาไม่ได้ — ถ้าสอนตามปกติ ให้เลือก “ตามตาราง” เพื่อยกเลิกการงด${Number(e.makeupHours) > 0 ? ` (ชดเชยไปแล้ว ${num(e.makeupHours)} ชม. ต้องลบคาบชดเชยก่อนจึงยกเลิกการงดได้)` : ''}</span>` : ''}</div>
     <div class="field full" id="fMakeupWrap" hidden><label for="fCancelled">ชดเชยคาบที่งดสอน</label>
       <select id="fCancelled"><option value="">กำลังโหลด…</option></select>
@@ -370,7 +372,7 @@ async function openEditor(e, date, preset) {
   const res = await openModal({
     wide: true,
     eyebrow: `${isNew ? 'เพิ่ม' : 'แก้ไข'}${what}`,
-    title: `${student() ? c0.courseName?.split(' ')[0] || 'งาน' : courseShort(preset?.cancelled || c0)} · ${thDateLong(e?.date || date || todayIso())}`,
+    title: `${student() ? (c0.courseId || c0.courseName ? courseShort(c0) : 'งาน') : courseShort(preset?.cancelled || c0)} · ${thDateLong(e?.date || date || todayIso())}`,
     body: student() ? workForm(e, date) : periodForm(e, date, preset),
     okText: 'บันทึก',
     extra: isNew ? null : { text: student() ? 'ลบวันนี้' : 'ลบคาบนี้' },

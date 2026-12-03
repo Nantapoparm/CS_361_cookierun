@@ -118,10 +118,18 @@ const thDateTime = (s) => {
 function submittedText(c, actions) {
   const at = (actions || []).filter((a) => ['submitted', 'resubmitted'].includes(a.action) && a.createdAt)
     .map((a) => a.createdAt).sort((x, y) => new Date(x) - new Date(y)).pop();
-  if (at) return thDateTime(at);
-  if (!c?.submittedAt) return '-';
-  const d = new Date(c.submittedAt);
-  return d.getHours() || d.getMinutes() ? thDateTime(c.submittedAt) : thDate(isoDate(d), false);
+  return at ? thDateTime(at) : stampText(c?.submittedAt);
+}
+// เวลาที่มาจากคอลัมน์ DATE (00:00) → แสดงแค่วันที่ ไม่แสดง 00:00
+function stampText(s) {
+  if (!s) return '-';
+  const d = new Date(s);
+  return d.getHours() || d.getMinutes() ? thDateTime(s) : thDate(isoDate(d), false);
+}
+// "อัปเดตล่าสุด": ใช้เวลาของการดำเนินการล่าสุดใน claims_histories ; ไม่มี → updatedAt
+function updatedText(c, actions) {
+  const at = (actions || []).map((a) => a.createdAt).filter(Boolean).sort((x, y) => new Date(x) - new Date(y)).pop();
+  return at ? thDateTime(at) : stampText(c?.updatedAt);
 }
 const thShortTime = (s) => { const d = new Date(s); return `${d.getDate()} ${TH_MON[d.getMonth()]} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 

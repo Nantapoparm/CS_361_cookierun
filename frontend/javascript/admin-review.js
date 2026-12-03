@@ -239,7 +239,8 @@ async function sendBack(decision, rows) {
     },
     onOk: async (el) => {
       const ids = [...el.querySelectorAll('.picks input:checked')].map((i) => Number(i.value));
-      try { claim = await api.reviewClaim(claim.claimId, decision, el.querySelector('#mNote').value.trim(), ids); } catch (err) { throw new Error(errorText(err)); }
+      // API ตอบแค่ข้อความและสถานะ (ไม่มี claimId) จึงไม่เอามาแทน claim ที่แสดงอยู่
+      try { await api.reviewClaim(claim.claimId, decision, el.querySelector('#mNote').value.trim(), ids); } catch (err) { throw new Error(errorText(err)); }
     }
   });
   if (!ok) return;
