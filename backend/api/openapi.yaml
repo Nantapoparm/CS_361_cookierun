@@ -5,7 +5,8 @@ info:
     API สำหรับระบบเบิกค่าตอบแทนการสอน (CS361 V3) ทุก Route ต้องส่ง Cognito Token ใน Header Authorization
     request / response ในไฟล์นี้ตรงกับโค้ด Lambda ที่ deploy อยู่ (backend/lambda/) ถ้าแก้ Lambda ต้องแก้ไฟล์นี้ตาม
     ทุก Route อาจได้ 429 เมื่อเกิน Throttling ของ Stage (V4)
-  version: 3.3.0
+    3.4.0 เพิ่มคาบชดเชยผูกกับคาบที่งด, กันเวลาทับ, วันหยุด และแจ้งเตือนอีเมลตอนยื่นคำขอ
+  version: 3.4.0
 
 # ---------------------------------------------------------------
 # CORS (API Gateway HTTP API จัดการ Preflight OPTIONS ให้เอง)
@@ -224,8 +225,9 @@ paths:
       summary: ยื่นคำขอ (draft / returned → submitted) พร้อมเลือกช่องทางยื่นเอกสาร
       description: >-
         ตรวจสัปดาห์ที่เบิกซ้ำ (จันทร์–อาทิตย์ วิชาเดียวกัน) กับคำขออื่นที่ไม่ใช่ draft / rejected (409),
-        เพดานชั่วโมงต่อภาค และเพดานเงินต่อวัน (400) ของทุกบทบาทรวมถึง student_helper
+        เพดานชั่วโมงต่อภาคของวิชานั้น และเพดานเงินต่อวัน (400) ของทุกบทบาทรวมถึง student_helper
         แล้วตั้ง dayClaim เป็นวันนี้ (เวลาไทย) ซึ่งใช้คำนวณ billingCycle และ deadline
+        ยื่นสำเร็จแล้วส่งอีเมลแจ้งเจ้าหน้าที่ผ่าน cookierun-notify (SNS) แบบ async ส่งไม่สำเร็จไม่กระทบการยื่น
       requestBody:
         required: true
         content:
@@ -384,21 +386,35 @@ paths:
   # ยกเว้นปฏิทินคาบสอน (/schedule) ที่แยก Lambda ต่อ method
   # ---------------------------------------------------------------
 
-  # ----- ปฏิทินคาบสอน (อาจารย์ / TA) #72 -----
+  # ----- ปฏิทินคาบสอน (อาจารย์ / TA) -----
   # คาบเก็บในตาราง teaching_histories ประเภทของคาบดูจาก description:
   #   '' หรือข้อความอื่น = regular, 'cancelled' / 'งดสอน' = cancelled, 'makeup' / 'สอนชดเชย' = makeup
+  # คาบชดเชยผูกกับคาบที่งดผ่านคอลัมน์ teaching_histories.cancelledHistoryId (historyId ของคาบที่งด)
+  # 1 คาบที่งดมีคาบชดเชยได้หลายคาบ
+  # คาบแยกตาม session (1 = ภาคปกติ, 2 = ภาคพิเศษ) GET และ POST ต้องระบุ sessionId
   # Lambda กลุ่มนี้ตอบ 403 เมื่อไม่พบผู้ใช้ที่ผูกกับ cognitoSub (ไม่ได้ตรวจ cognito:groups)
   /schedule:
     get:
       operationId: getMonthSchedule
       security: [ { cognitoJwt: [] } ]
-      summary: คาบของเดือนของผู้ใช้ และรายวิชาของภาคการศึกษาที่ตรงกับเดือนนั้น
+      summary: คาบของเดือนของผู้ใช้ใน session ที่เลือก รายวิชาของภาคการศึกษาที่ตรงกับเดือนนั้น และวันหยุดนักขัตฤกษ์ของเดือน
+      description: >-
+        ต้องส่ง sessionId หรือ session อย่างใดอย่างหนึ่ง ไม่ส่งทั้งคู่ หรือไม่พบ session ได้ 400
+        periods, courses, allCourses และ offeringIds กรองตาม session นั้น
       parameters:
         - name: month
           in: query
           required: true
           description: เดือนในรูปแบบ YYYY-MM
           schema: { type: string, example: "2026-11" }
+        - name: sessionId
+          in: query
+          description: 1 = ภาคปกติ, 2 = ภาคพิเศษ (ใช้ก่อน session ถ้าส่งทั้งคู่)
+          schema: { type: integer, example: 2 }
+        - name: session
+          in: query
+          description: ชื่อ session ใน DB (normal / special) ใช้แทน sessionId
+          schema: { type: string, example: special }
       responses:
         '200':
           description: สำเร็จ
@@ -413,7 +429,8 @@ paths:
                 success: true
                 data:
                   month: "2026-11"
-                  count: 2
+                  sessionId: 2
+                  count: 3
                   periods:
                     - historyId: 12
                       courseId: CS361
@@ -423,8 +440,12 @@ paths:
                       description: ""
                       room: SC3-301
                       sessionId: 2
+                      cancelledHistoryId: null
+                      cancelledStartTime: null
                       offeringId: 7
                       kind: regular
+                      makeupHours: null
+                      remainingMakeupHours: null
                     - historyId: 13
                       courseId: CS361
                       courseName: Cloud Software Architecture
@@ -433,8 +454,28 @@ paths:
                       description: ""
                       room: SC3-301
                       sessionId: 2
+                      cancelledHistoryId: null
+                      cancelledStartTime: null
                       offeringId: 7
                       kind: cancelled
+                      makeupHours: 1.5
+                      remainingMakeupHours: 1.5
+                    - historyId: 30
+                      courseId: CS361
+                      courseName: Cloud Software Architecture
+                      startTime: "2026-11-14T09:30:00"
+                      endTime: "2026-11-14T11:00:00"
+                      description: ""
+                      room: SC3-301
+                      sessionId: 2
+                      cancelledHistoryId: 13
+                      cancelledStartTime: "2026-11-10T09:30:00"
+                      offeringId: 7
+                      kind: makeup
+                      makeupHours: null
+                      remainingMakeupHours: null
+                  holidays:
+                    - { date: "2026-11-24", name: วันหยุดตัวอย่าง }
                   courses:
                     - { courseId: CS361, courseName: Cloud Software Architecture, offeringId: 7, sessionId: 2, semester: 1, academicYear: 2569 }
                   allCourses:
@@ -454,6 +495,12 @@ paths:
       operationId: createSchedule
       security: [ { cognitoJwt: [] } ]
       summary: เพิ่มคาบ คาบเดียวหรือซ้ำทุกสัปดาห์จนถึง repeatUntil (ไม่เกิน 26 สัปดาห์ต่อครั้ง)
+      description: >-
+        ตรวจตามลำดับ: รูปแบบข้อมูล (400), courseId / sessionId มีจริง (400),
+        วันหยุด (คาบเดียว 400, ซ้ำทุกสัปดาห์ข้ามสัปดาห์นั้นแล้วบอกใน skippedHolidays),
+        เวลาทับคาบอื่นที่ไม่ใช่งดสอน (409), กฎสอนชดเชย แล้วบันทึกทุกคาบใน Transaction เดียว
+        คาบชดเชยที่ส่ง cancelledHistoryId: ต้องเป็นคาบงดสอนของผู้ใช้ วิชาและ session เดียวกัน (400)
+        และชั่วโมงชดเชยรวมทุกคาบ (รวมทุกคาบที่จะสร้างจาก repeatUntil) ต้องไม่เกินชั่วโมงของคาบที่งด (409)
       requestBody:
         required: true
         content:
@@ -464,33 +511,93 @@ paths:
                 summary: คาบสอนปกติ ซ้ำทุกสัปดาห์
                 value:
                   courseId: CS361
+                  sessionId: 2
                   startTime: "2026-11-03T09:30:00"
                   endTime: "2026-11-03T12:30:00"
                   room: SC3-301
                   repeatUntil: "2026-12-15"
               makeup:
-                summary: คาบสอนชดเชย
+                summary: คาบสอนชดเชย ชดเชยคาบที่งด historyId 13 วันละ 1.5 ชม.
                 value:
                   courseId: CS361
+                  sessionId: 2
                   startTime: "2026-11-14T09:30:00"
-                  endTime: "2026-11-14T12:30:00"
-                  description: สอนชดเชย
+                  endTime: "2026-11-14T11:00:00"
+                  description: makeup
+                  cancelledHistoryId: 13
                   room: SC3-301
       responses:
         '200':
           description: บันทึกสำเร็จ
           content:
             application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      message: { type: string }
+                      userId: { type: string }
+                      sessionId: { type: integer }
+                      cancelledHistoryId: { type: integer, nullable: true, description: คาบที่งดที่คาบชดเชยนี้อ้างถึง คาบอื่นเป็น null }
+                      count: { type: integer }
+                      historyIds: { type: array, items: { type: integer }, description: historyId ของคาบที่สร้าง }
+                      skippedHolidays:
+                        type: array
+                        description: สัปดาห์ที่ไม่ได้สร้างคาบเพราะตรงวันหยุด ไม่มี = []
+                        items: { $ref: '#/components/schemas/Holiday' }
               example:
                 success: true
                 data:
                   message: บันทึกประวัติการสอนสำเร็จ!
                   userId: u001
                   sessionId: 2
-                  count: 7
-        '400': { $ref: '#/components/responses/BadRequest' }
+                  cancelledHistoryId: 13
+                  count: 1
+                  historyIds: [30]
+                  skippedHolidays: []
+        '400':
+          description: >-
+            ข้อมูลไม่ถูกต้อง เช่น ไม่ส่ง sessionId, endTime ไม่หลัง startTime, คาบข้ามวัน,
+            description / room ยาวเกิน 50 ตัวอักษร, ไม่พบวิชาหรือ session
+            คาบเดียวตรงวันหยุด หรือทุกสัปดาห์ที่เลือกตรงวันหยุด
+            หรือกฎสอนชดเชย: คาบชดเชยไม่ส่ง cancelledHistoryId, cancelledHistoryId ไม่ใช่คาบงดสอนของผู้ใช้,
+            คนละวิชาหรือ session, หรือส่ง cancelledHistoryId กับคาบที่ไม่ใช่สอนชดเชย
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                notCancelled:
+                  summary: cancelledHistoryId ไม่ใช่คาบงดสอน
+                  value:
+                    success: false
+                    error: { code: VALIDATION_ERROR, message: "historyId 12 ไม่ใช่คาบงดสอน" }
+                holiday:
+                  summary: คาบเดียวตรงวันหยุด
+                  value:
+                    success: false
+                    error: { code: VALIDATION_ERROR, message: "วันที่ 2026-12-10 เป็นวันหยุด (วันรัฐธรรมนูญ) เพิ่มคาบไม่ได้" }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >-
+            เวลาทับคาบอื่นที่ไม่ใช่งดสอน หรือชั่วโมงชดเชยรวมเกินชั่วโมงของคาบที่งด
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                overlap:
+                  summary: เวลาทับคาบเดิม
+                  value:
+                    success: false
+                    error: { code: INVALID_STATE, message: "ช่วงเวลา 2026-11-17 09:30-12:30 ทับกับคาบที่มีอยู่แล้ว (historyId 21)" }
+                makeupExceeded:
+                  summary: ชดเชยเกินชั่วโมงที่งด
+                  value:
+                    success: false
+                    error: { code: INVALID_STATE, message: "ชั่วโมงชดเชยรวม 3.5 ชม. เกินชั่วโมงที่งดสอน 3 ชม. (คาบวันที่ 2026-11-10 ชดเชยไปแล้ว 1.5 ชม. เหลือ 1.5 ชม.)" }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/ServerError' }
       x-amazon-apigateway-integration:
@@ -510,23 +617,46 @@ paths:
       operationId: updateSchedule
       security: [ { cognitoJwt: [] } ]
       summary: แก้ไขคาบของตนเอง ทำเครื่องหมายงดสอนด้วย description = cancelled
+      description: >-
+        คาบที่เป็นงดสอนอยู่แล้ว แก้ได้อย่างเดียวคือยกเลิกงด (เปลี่ยน description) โดย courseId / startTime / endTime ต้องเท่าเดิม
+        ส่งค่าอื่นได้ 409 และยกเลิกงดไม่ได้ถ้ามีคาบชดเชยอ้างอิงอยู่ (ต้องลบคาบชดเชยก่อน)
+        คาบชดเชย: ไม่ส่ง cancelledHistoryId = ใช้ค่าเดิมของคาบ, ไม่มีคาบที่งดผูกอยู่หรืออ้างถึงตัวเองได้ 400
+        ชั่วโมงชดเชยรวม (ไม่นับคาบที่กำลังแก้) ต้องไม่เกินชั่วโมงของคาบที่งด (409)
+        คาบที่ไม่ใช่สอนชดเชย cancelledHistoryId ถูกล้างเป็น null (ส่งค่ามาได้ 400)
+        ย้ายคาบไปวันหยุดไม่ได้ (400) และเวลาทับคาบอื่นได้ 409 เหมือน POST /schedule (ไม่นับคาบที่กำลังแก้)
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ScheduleUpdateInput' }
-            example:
-              courseId: CS361
-              startTime: "2026-11-10T09:30:00"
-              endTime: "2026-11-10T12:30:00"
-              description: cancelled
-              room: SC3-301
+            examples:
+              cancel:
+                summary: ทำเครื่องหมายงดสอน
+                value:
+                  courseId: CS361
+                  startTime: "2026-11-10T09:30:00"
+                  endTime: "2026-11-10T12:30:00"
+                  description: cancelled
+                  room: SC3-301
+              makeup:
+                summary: แก้เวลาคาบชดเชย
+                value:
+                  courseId: CS361
+                  startTime: "2026-11-21T13:00:00"
+                  endTime: "2026-11-21T14:30:00"
+                  description: makeup
+                  cancelledHistoryId: 13
+                  room: SC3-301
       responses:
         '200':
-          description: แก้ไขสำเร็จ
+          description: แก้ไขสำเร็จ cancelledHistoryId = ค่าที่บันทึก (null เมื่อไม่ใช่คาบชดเชยหรือไม่ได้ผูก)
           content:
             application/json:
-              example: { success: true, data: { message: แก้ไขคาบสอนสำเร็จ! } }
+              example:
+                success: true
+                data:
+                  message: แก้ไขคาบสอนสำเร็จ!
+                  cancelledHistoryId: 13
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -536,6 +666,16 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            แก้วิชา/วัน/เวลาของคาบที่งดสอน, ยกเลิกงดทั้งที่ยังมีคาบชดเชยอ้างอิง
+            หรือชั่วโมงชดเชยรวมเกินชั่วโมงของคาบที่งด หรือเวลาทับคาบอื่น
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                success: false
+                error: { code: INVALID_STATE, message: "คาบที่งดสอนแก้วิชา/วัน/เวลาไม่ได้ ทำได้แค่ยกเลิกการงดสอน" }
         '500': { $ref: '#/components/responses/ServerError' }
       x-amazon-apigateway-integration:
         type: AWS_PROXY
@@ -568,14 +708,15 @@ paths:
         payloadFormatVersion: '2.0'
         uri: arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:ACCOUNT_ID:function:cookierun-deleteSchedule/invocations
 
-  # ----- เติมข้อมูลคำขออัตโนมัติ #82 -----
+  # ----- เติมข้อมูลคำขออัตโนมัติ -----
   /claims/autofill:
     post:
       operationId: autofillClaim
       security: [ { cognitoJwt: [] } ]
       summary: ร่างรายการงานจากปฏิทินของวิชาและเดือนที่เลือก (ยังไม่บันทึกคำขอ)
       description: >-
-        คืนรายการคาบในเดือนนั้น (ไม่รวมคาบงดสอน) พร้อมชั่วโมงและยอดเงินโดยประมาณ ไม่ได้สร้างคำขอ
+        คืนรายการคาบในเดือนนั้น (ไม่รวมคาบงดสอน และคาบปกติที่ตรงวันหยุดนักขัตฤกษ์ คาบชดเชยไม่ถูกตัด)
+        พร้อมชั่วโมงและยอดเงินโดยประมาณ ไม่ได้สร้างคำขอ
         หน้าเว็บนำ items ไปสร้างคำขอด้วย POST /claims ถ้ามีคำขอของวิชาและเดือนนี้อยู่แล้ว existingClaimId จะไม่เป็น null
         ไม่มีคาบในเดือนนั้น data = null
       requestBody:
@@ -616,7 +757,7 @@ paths:
         payloadFormatVersion: '2.0'
         uri: arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:ACCOUNT_ID:function:cookierun-autofillClaim/invocations
 
-  # ----- ช่องทางยื่นและประวัติคำขอ #84 -----
+  # ----- ช่องทางยื่นและประวัติคำขอ -----
   /claims/{id}/print-method:
     parameters:
       - name: id
@@ -768,7 +909,7 @@ paths:
         payloadFormatVersion: '2.0'
         uri: arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:ACCOUNT_ID:function:cookierun-claimWorkflow/invocations
 
-  # ----- PDF #83 -----
+  # ----- PDF -----
   /claims/{id}/pdf:
     parameters:
       - name: id
@@ -812,7 +953,7 @@ paths:
         payloadFormatVersion: '2.0'
         uri: arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:ACCOUNT_ID:function:cookierun-generatePdf/invocations
 
-  # ----- Admin #84 (Lambda ตรวจ cognito:groups = admin เอง ไม่ใช่ API Gateway ไม่ใช่ admin ได้ 403) -----
+  # ----- Admin (Lambda ตรวจ cognito:groups = admin เอง ไม่ใช่ API Gateway ไม่ใช่ admin ได้ 403) -----
   /admin/claims:
     get:
       operationId: adminListClaims
@@ -1144,7 +1285,7 @@ components:
   # JWT Authorizer (Cognito) ผูกกับทุก operation ผ่าน security: cognitoJwt
   # API Gateway ตรวจลายเซ็น อายุ issuer และ aud/client_id ของ token ก่อนเรียก Lambda
   # ไม่มี token หรือ token ไม่ถูกต้อง -> 401 โดยไม่เรียก Lambda
-  # ส่วนสิทธิ์ตามบทบาท (cognito:groups) ตรวจใน Lambda (#81)
+  # ส่วนสิทธิ์ตามบทบาท (cognito:groups) ตรวจใน Lambda
   # ---------------------------------------------------------------
   securitySchemes:
     cognitoJwt:
@@ -1422,6 +1563,29 @@ components:
         sessionId: { type: integer, nullable: true }
         offeringId: { type: integer, nullable: true }
         kind: { type: string, enum: [regular, cancelled, makeup] }
+        cancelledHistoryId:
+          type: integer
+          nullable: true
+          description: เฉพาะ kind = makeup historyId ของคาบที่งดที่คาบนี้ชดเชยให้ (null เมื่อไม่ได้ผูก) คาบอื่นเป็น null
+        cancelledStartTime:
+          type: string
+          nullable: true
+          example: "2026-11-10T09:30:00"
+          description: เวลาเริ่มของคาบที่งด ใช้แสดง "ชดเชยวันที่ ..." มีเมื่อ cancelledHistoryId ไม่เป็น null
+        makeupHours:
+          type: number
+          nullable: true
+          description: เฉพาะ kind = cancelled ชั่วโมงที่ชดเชยไปแล้วรวมทุกคาบชดเชย (ทุกเดือน) คาบอื่นเป็น null
+        remainingMakeupHours:
+          type: number
+          nullable: true
+          description: เฉพาะ kind = cancelled ชั่วโมงที่ยังชดเชยได้ (ไม่ต่ำกว่า 0) คาบอื่นเป็น null
+    Holiday:
+      type: object
+      description: วันหยุดนักขัตฤกษ์
+      properties:
+        date: { type: string, format: date, example: "2026-12-05" }
+        name: { type: string, example: วันคล้ายวันพระราชสมภพ รัชกาลที่ 9 }
     CourseOffering:
       type: object
       properties:
@@ -1435,6 +1599,7 @@ components:
       type: object
       properties:
         month: { type: string, example: "2026-11" }
+        sessionId: { type: integer, description: session ที่ใช้กรอง }
         count: { type: integer }
         periods: { type: array, items: { $ref: '#/components/schemas/SchedulePeriod' } }
         courses:
@@ -1446,17 +1611,30 @@ components:
           description: รายวิชาทั้งหมดของภาคที่ตรงกับเดือนนั้น (ไม่มีข้อมูลภาคนั้นใช้ภาคล่าสุด)
           items: { $ref: '#/components/schemas/CourseOffering' }
         offeringIds: { type: array, items: { type: integer } }
+        holidays:
+          type: array
+          description: >-
+            วันหยุดนักขัตฤกษ์ในเดือนที่ขอ เรียงตามวันที่ ไม่มีวันหยุด = []
+            คาบที่ตรงวันหยุดยังอยู่ใน periods ตามปกติ แต่ POST /claims/autofill จะไม่ดึงเข้าคำขอ
+          items: { $ref: '#/components/schemas/Holiday' }
     ScheduleCreateInput:
       type: object
-      required: [courseId, startTime, endTime]
+      required: [courseId, sessionId, startTime, endTime]
       properties:
         courseId: { type: string, example: CS361 }
-        startTime: { type: string, example: "2026-11-03T09:30:00", description: วันและเวลาเริ่ม (ISO 8601) }
-        endTime: { type: string, example: "2026-11-03T12:30:00" }
-        description: { type: string, description: "ว่าง = คาบปกติ, cancelled / งดสอน, makeup / สอนชดเชย" }
-        room: { type: string }
-        sessionId: { type: integer, default: 2 }
+        sessionId: { type: integer, example: 2, description: 1 = ภาคปกติ, 2 = ภาคพิเศษ (ไม่ส่งได้ 400) }
+        startTime: { type: string, example: "2026-11-03T09:30:00", description: วันและเวลาเริ่ม (ISO 8601 ถ้ามี timezone จะแปลงเป็นเวลาไทย) }
+        endTime: { type: string, example: "2026-11-03T12:30:00", description: ต้องหลัง startTime และอยู่วันเดียวกัน }
+        description: { type: string, maxLength: 50, description: "ว่าง = คาบปกติ, cancelled / งดสอน, makeup / สอนชดเชย" }
+        room: { type: string, maxLength: 50 }
         repeatUntil: { type: string, format: date, description: สร้างซ้ำทุก 7 วันจนถึงวันนี้ (ไม่ส่ง = คาบเดียว) }
+        cancelledHistoryId:
+          type: integer
+          description: >-
+            historyId ของคาบที่งด ใช้ได้เฉพาะเมื่อ description เป็น makeup / สอนชดเชย
+            ต้องเป็นคาบงดสอนของผู้ใช้ วิชาและ session เดียวกัน และชั่วโมงชดเชยรวมทุกคาบต้องไม่เกินชั่วโมงของคาบที่งด
+            ชดเชยหลายวัน = เรียก POST หลายครั้งด้วย cancelledHistoryId เดียวกัน (หรือใช้ repeatUntil)
+            บังคับส่งเมื่อเป็นคาบชดเชย ไม่ส่งได้ 400
     ScheduleUpdateInput:
       type: object
       required: [courseId, startTime, endTime]
@@ -1466,6 +1644,12 @@ components:
         endTime: { type: string, example: "2026-11-10T12:30:00" }
         description: { type: string, description: "ไม่ส่ง = ว่าง (คาบปกติ)" }
         room: { type: string, description: "ไม่ส่ง = ว่าง" }
+        cancelledHistoryId:
+          type: integer
+          nullable: true
+          description: >-
+            กฎเดียวกับ ScheduleCreateInput.cancelledHistoryId (นับชั่วโมงชดเชยโดยไม่รวมคาบที่กำลังแก้)
+            ไม่ส่ง = ใช้ค่าเดิมของคาบ คาบชดเชยที่ไม่มีคาบที่งดผูกอยู่ได้ 400
     Term:
       type: object
       properties:
