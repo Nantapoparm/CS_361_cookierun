@@ -95,6 +95,10 @@
 .cal-day.holiday .cal-day-h { flex-wrap: wrap; }
 .cal-day-h .cal-hol { margin: 0; }
 .ev.hol { opacity: .6; }
+.side-total { display: grid; gap: 2px; margin: 4px 0 14px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--gold-soft); border: 1px solid var(--gold-line); }
+.side-total span { font-size: 12.5px; color: var(--ink-muted); }
+.side-total b { font-size: 15px; }
+.side-total small { font-size: 12px; color: var(--ink-faint); }
 .cal-cell.today .cal-num { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink-900); color: #fff; }
 .cal-grid.week .cal-cell { min-height: 320px; }
 

@@ -192,10 +192,19 @@ function renderSide() {
       <small>${esc(sub)}</small><span class="tag">${s.n} ${unit} · ${num(s.h)} ชม.</span></li>`;
   }).join('');
   const nCourses = courses.length;
+  // FB-03: รวมทุกวิชาของเดือนที่แสดง + ยอดเบิกโดยประมาณ (นศ.ช่วยงานคิดต่อวันไม่เกิน maxAmountPerDay)
+  const r = rateOf(rates, user.role);
+  const all = inMonth.filter((e) => courses.some((c) => sameOffering(e, c)));
+  const hOf = (e) => Number(e.hours ?? hoursBetween(e.startTime, e.endTime));
+  const amount = all.reduce((t, e) => t + Math.min(hOf(e) * (r.ratePerHour || 0), r.maxAmountPerDay || Infinity), 0);
+  const total = nCourses > 1 ? `<div class="side-total"><span>รวมทุกวิชา</span>
+      <b>${all.length} ${unit} · ${num(sumHours(all.map((e) => ({ hours: hOf(e) }))))} ชม.</b>
+      ${r.ratePerHour ? `<small>ยอดเบิกโดยประมาณ ${num(amount)} บาท</small>` : ''}</div>` : '';
   const summary = `<section class="card side-sum">
     <h3>สรุปเดือนนี้${user.role === 'ta' && nCourses > 1 ? ` (${nCourses} วิชา)` : ''}</h3>
     ${student() ? '' : '<p class="muted">ข้อมูลที่จะใช้ autofill คำขอ</p>'}
     <ul class="side-courses">${rows || '<li><small>ยังไม่มีรายวิชา</small></li>'}</ul>
+    ${total}
     <a class="btn block" href="form.html?month=${esc(ym)}">สร้างคำขอจากเดือนนี้</a>
     ${user.role === 'ta' ? '<p class="muted center">ระบบสร้างให้ 1 ใบต่อวิชา</p>' : ''}
     ${student() ? '<p class="muted center">ระบบสร้างให้ 1 ใบต่องาน</p>' : ''}
