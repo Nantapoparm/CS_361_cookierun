@@ -113,6 +113,16 @@ const thDateTime = (s) => {
   const d = new Date(s);
   return `${d.getDate()} ${TH_MON[d.getMonth()]} ${be(d.getFullYear())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} น.`;
 };
+// "ยื่นเมื่อ": submittedAt จาก Lambda มาจาก claims.dayClaim (เก็บแค่วันที่) → เวลาเป็น 00:00 เสมอ
+// มีประวัติ (claims_histories) → ใช้เวลายื่น / ยื่นใหม่ครั้งล่าสุด ; ไม่มี → แสดงแค่วันที่ ไม่แสดง 00:00
+function submittedText(c, actions) {
+  const at = (actions || []).filter((a) => ['submitted', 'resubmitted'].includes(a.action) && a.createdAt)
+    .map((a) => a.createdAt).sort((x, y) => new Date(x) - new Date(y)).pop();
+  if (at) return thDateTime(at);
+  if (!c?.submittedAt) return '-';
+  const d = new Date(c.submittedAt);
+  return d.getHours() || d.getMinutes() ? thDateTime(c.submittedAt) : thDate(isoDate(d), false);
+}
 const thShortTime = (s) => { const d = new Date(s); return `${d.getDate()} ${TH_MON[d.getMonth()]} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 
 // 'HH:MM' จากเวลา ISO หรือ 'HH:MM' ; ช่วงเวลา '09:30–12:30'

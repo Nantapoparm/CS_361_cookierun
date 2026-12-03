@@ -114,7 +114,7 @@ function render() {
     ...(c.role === 'ta' ? [['อาจารย์ผู้สอน', c.instructorName || '-']] : []),
     ['รายการ', `${c.items.length} ${c.role === 'student_helper' ? 'วัน' : 'คาบ'} · ${num(c.totalHours)} ชม.`],
     ['ยอดเบิก', baht(c.totalAmount)],
-    ['ยื่นเมื่อ', c.submittedAt ? thDateTime(c.submittedAt) : '-'],
+    ['ยื่นเมื่อ', submittedText(c, c.actions)],
     ['ช่องทาง', PRINT_METHOD[c.printMethod]?.short || '-']
   ];
   const table = rows.map(({ x, i, res }) => `<tr class="${flagged.has(x.workId) ? 'flag' : res === 'off' ? 'flag' : res !== 'ok' ? 'warnrow' : ''}">
