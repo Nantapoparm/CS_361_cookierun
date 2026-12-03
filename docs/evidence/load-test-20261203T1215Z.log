@@ -1,0 +1,14 @@
+# load-test.sh run 2026-12-03T12:15:12Z ROUTE=/admin/claims LEVELS='10 20 30 40 60' PER_WORKER=5 from local machine (Thailand), throttle 50/50
+=== Load test: GET https://39eee8bl4b.execute-api.us-east-1.amazonaws.com/admin/claims  (เริ่ม 2026-12-03T12:15:00Z) ===
+พร้อมกัน request  2xx    429    5xx    อื่นๆ p50(s)   p95(s)   max(s)  
+10       50       50     0      0      0      0.99     1.09     1.33    
+20       100      100    0      0      0      0.98     1.05     1.11    
+30       150      150    0      0      0      0.96     1.17     1.78    
+40       200      200    0      0      0      0.94     1.01     1.05    
+60       300      300    0      0      0      0.96     1.05     1.12    
+
+ดู Lambda throttle ช่วงที่ทดสอบ (รอ 1–2 นาทีให้ metric มาถึง):
+  aws cloudwatch get-metric-statistics --region us-east-1 --namespace AWS/Lambda --metric-name Throttles \
+    --start-time 2026-12-03T12:15:00Z --end-time 2026-12-03T12:18:00Z --period 60 --statistics Sum --output table
+  aws cloudwatch get-metric-statistics --region us-east-1 --namespace AWS/Lambda --metric-name ConcurrentExecutions \
+    --start-time 2026-12-03T12:15:00Z --end-time 2026-12-03T12:18:00Z --period 60 --statistics Maximum --output table
