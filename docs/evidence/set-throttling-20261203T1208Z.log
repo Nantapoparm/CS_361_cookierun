@@ -1,0 +1,31 @@
+# set-throttling.sh run 2026-12-03T12:08:15Z by IAM user ของทีม
+1. Throttling ปัจจุบัน:
+{
+    "Default": {
+        "Rate": 40.0,
+        "Burst": 40
+    },
+    "Routes": {
+        "GET /claims/{id}/pdf": {
+            "ThrottlingBurstLimit": 2,
+            "ThrottlingRateLimit": 1.0
+        }
+    }
+}
+2. ค่าที่จะตั้ง:
+   ทุก route        rate=50/s burst=50
+   GET /claims/{id}/pdf  rate=2/s burst=5
+3. Throttling หลังตั้งค่า:
+{
+    "Default": {
+        "Rate": 50.0,
+        "Burst": 50
+    },
+    "Routes": {
+        "GET /claims/{id}/pdf": {
+            "ThrottlingBurstLimit": 5,
+            "ThrottlingRateLimit": 2.0
+        }
+    }
+}
+เสร็จ: request ที่เกินจะได้ 429 {"message":"Too Many Requests"} จาก API Gateway (ไม่ถึง Lambda)

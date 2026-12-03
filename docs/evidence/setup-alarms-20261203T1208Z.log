@@ -1,0 +1,17 @@
+# setup-alarms.sh run 2026-12-03T12:08:39Z by IAM user ของทีม
+โควตา Lambda ของบัญชี = 1000, เกณฑ์ connection ของ RDS = 50 -> แจ้งเตือนเมื่อรันพร้อมกัน >= 50
+   ตั้ง cookierun-api-5xx แล้ว
+   ตั้ง cookierun-api-latency-p95 แล้ว
+   ตั้ง cookierun-lambda-throttles แล้ว
+   ตั้ง cookierun-lambda-concurrency-high แล้ว
+   ตั้ง cookierun-rds-connections-high แล้ว
+สถานะ alarm:
+----------------------------------------------------------------------
+|                           DescribeAlarms                           |
++------------------------------------+---------------------+---------+
+|  cookierun-api-5xx                 |  OK                 |  5.0    |
+|  cookierun-api-latency-p95         |  OK                 |  3000.0 |
+|  cookierun-lambda-concurrency-high |  OK                 |  50.0   |
+|  cookierun-lambda-throttles        |  OK                 |  1.0    |
+|  cookierun-rds-connections-high    |  INSUFFICIENT_DATA  |  50.0   |
++------------------------------------+---------------------+---------+
