@@ -1,6 +1,6 @@
 // admin-claims.js — คำขอทั้งหมดของเจ้าหน้าที่ (Figma AD2)
 // Input : GET /admin/claims (คำขอที่ยื่นแล้วของทุกคน) ; เปิดพร้อมตัวกรองได้ เช่น admin-claims.html?status=submitted&role=ta
-// Output: ตารางคำขอ กรองบทบาท / สถานะ / รอบการเบิก / วิชา / ค้นหาชื่อหรือเลขที่ ฝั่งหน้าเว็บ, แท็บนับตามสถานะ, ส่งออก CSV
+// Output: ตารางคำขอ กรองบทบาท / สถานะ / งานเดือน / รอบการเบิก / วิชา / ค้นหาชื่อหรือเลขที่ ฝั่งหน้าเว็บ, แท็บนับตามสถานะ, ส่งออก CSV
 // ไม่ทำใน V3 (ซ่อนตาม issue): ปุ่ม "สร้างคำขอแทนผู้ใช้"
 
 let all = [];
@@ -10,9 +10,9 @@ const PAGE_SIZE = 10;
 const groupOf = (k) => ADMIN_GROUPS.find((g) => g.key === k);
 
 function baseFiltered() {
-  const role = $('fRole').value, round = $('fRound').value, course = $('fCourse').value;
+  const role = $('fRole').value, month = $('fMonth').value, round = $('fRound').value, course = $('fCourse').value;
   const q = $('fSearch').value.trim().replace(/^#/, '').toLowerCase();
-  return all.filter((c) => (!role || c.role === role) && (!round || roundKey(c) === round) && (!course || itemLabel(c) === course) &&
+  return all.filter((c) => (!role || c.role === role) && (!month || c.month === month) && (!round || roundKey(c) === round) && (!course || itemLabel(c) === course) &&
     (!q || c.claimId.toLowerCase().includes(q) || String(c.requesterName || '').toLowerCase().includes(q)));
 }
 // รอตรวจขึ้นก่อน (เก่าสุดก่อน) แล้วตามด้วยคำขอที่อัปเดตล่าสุด
@@ -49,15 +49,15 @@ function render() {
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   page = Math.min(Math.max(1, page), pages);
   const start = (page - 1) * PAGE_SIZE, slice = list.slice(start, start + PAGE_SIZE);
-  const round = $('fRound').value;
-  $('lead').textContent = `${round ? roundLabel(round) : 'ทุกรอบการเบิก'} · ${list.length} รายการ`;
-  const any = ['fRole', 'fStatus', 'fRound', 'fCourse', 'fSearch'].some((id) => $(id).value) || group;
+  const round = $('fRound').value, month = $('fMonth').value;
+  $('lead').textContent = `${month ? `งานเดือน ${thMonth(month)} · ` : ''}${round ? roundLabel(round) : 'ทุกรอบการเบิก'} · ${list.length} รายการ`;
+  const any = ['fRole', 'fStatus', 'fMonth', 'fRound', 'fCourse', 'fSearch'].some((id) => $(id).value) || group;
   $('fClear').hidden = !any;
-  ['fRole', 'fStatus', 'fRound', 'fCourse'].forEach((id) => $(id).classList.toggle('on', !!$(id).value));
+  ['fRole', 'fStatus', 'fMonth', 'fRound', 'fCourse'].forEach((id) => $(id).classList.toggle('on', !!$(id).value));
   renderCounts();
   if (!list.length) {
     $('tableCard').innerHTML = `<div class="state"><span class="ic" aria-hidden="true">🔍</span><h3>ไม่พบคำขอตามตัวกรอง</h3>
-      <p>ลองเปลี่ยนบทบาท สถานะ หรือรอบการเบิก</p>${any ? '<div class="state-btns"><button type="button" class="btn ghost" id="clear2">ล้างตัวกรอง</button></div>' : ''}</div>`;
+      <p>ลองเปลี่ยนบทบาท สถานะ เดือน หรือรอบการเบิก</p>${any ? '<div class="state-btns"><button type="button" class="btn ghost" id="clear2">ล้างตัวกรอง</button></div>' : ''}</div>`;
     $('clear2')?.addEventListener('click', clearFilters);
     $('pageInfo').textContent = ''; $('pager').innerHTML = '';
     return;
@@ -72,7 +72,7 @@ function render() {
 }
 
 function clearFilters() {
-  ['fRole', 'fStatus', 'fRound', 'fCourse', 'fSearch'].forEach((id) => { $(id).value = ''; });
+  ['fRole', 'fStatus', 'fMonth', 'fRound', 'fCourse', 'fSearch'].forEach((id) => { $(id).value = ''; });
   group = '';
   page = 1;
   history.replaceState(null, '', 'admin-claims.html');
@@ -86,7 +86,8 @@ function exportCsv() {
   const rows = [['เลขที่', 'บทบาท', 'ผู้ขอ', 'รายการ', 'วิชา', 'งานเดือน', 'รอบการเบิก', 'ชั่วโมง', 'ยอดเบิก (บาท)', 'สถานะ', 'ช่องทาง', 'ยื่นเมื่อ'],
     ...list.map((c) => [c.claimId, ROLE_TH[c.role], c.requesterName, itemLabel(c), courseFull(c), thMonth(c.month), roundLabel(roundKey(c)),
       c.totalHours, c.totalAmount, statusOf(c.status, c.printMethod).th, PRINT_METHOD[c.printMethod]?.short || '', c.submittedAt ? thDateTime(c.submittedAt) : ''])];
-  downloadCsv(`คำขอ_${todayIso()}.csv`, rows);
+  const month = $('fMonth').value;
+  downloadCsv(`คำขอ_${month ? `งานเดือน_${month}_` : ''}${todayIso()}.csv`, rows);
 }
 
 async function load() {
@@ -95,6 +96,8 @@ async function load() {
   $('rows').innerHTML = `<tr class="empty-row"><td colspan="8">${skeleton(['', '', '', ''])}<p class="loading-text">กำลังโหลดข้อมูล…</p></td></tr>`;
   try {
     all = (await api.adminClaims()).items;
+    const months = [...new Set(all.map((c) => c.month).filter(Boolean))].sort().reverse();
+    $('fMonth').innerHTML = '<option value="">ทุกเดือน</option>' + months.map((m) => `<option value="${esc(m)}">${esc(thMonth(m))}</option>`).join('');
     const rounds = [...new Set(all.map(roundKey))].sort().reverse();
     $('fRound').innerHTML = '<option value="">ทุกรอบการเบิก</option>' + rounds.map((k) => `<option value="${esc(k)}">${esc(roundLabel(k))}</option>`).join('');
     $('fCourse').innerHTML = '<option value="">ทุกวิชา</option>' + [...new Set(all.map(itemLabel))].sort().map((c) => `<option>${esc(c)}</option>`).join('');
@@ -114,7 +117,7 @@ async function init() {
   if (!user) return;
   tableHtml = $('tableCard').innerHTML;
   $('fStatus').insertAdjacentHTML('beforeend', ADMIN_GROUPS.map((g) => `<option value="${g.key}">${esc(g.th)}</option>`).join(''));
-  ['fRole', 'fStatus', 'fRound', 'fCourse'].forEach((id) => $(id).addEventListener('change', () => { page = 1; if (id === 'fStatus') group = ''; render(); }));
+  ['fRole', 'fStatus', 'fMonth', 'fRound', 'fCourse'].forEach((id) => $(id).addEventListener('change', () => { page = 1; if (id === 'fStatus') group = ''; render(); }));
   $('fSearch').addEventListener('input', () => { page = 1; render(); });
   $('fClear').addEventListener('click', clearFilters);
   $('btnCsv').addEventListener('click', exportCsv);
