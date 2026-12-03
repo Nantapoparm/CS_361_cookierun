@@ -8,19 +8,19 @@
 #      DRY_RUN=1 ... แสดงค่าเดิมและค่าที่จะตั้ง โดยไม่แก้อะไร
 #
 # ที่มาของค่าเริ่มต้น (ดู docs/api-design.md หัวข้อ 7):
-#   โควตา Lambda ทั้งบัญชีรันพร้อมกันได้ 10 และใช้ร่วมกันทุกฟังก์ชัน
-#   ทุก route: 20 req/s ≈ เปิดหน้าเว็บได้ราว 7 หน้าต่อวินาที, burst 10 = โควตา Lambda
-#   GET /claims/{id}/pdf ใช้ CPU มากที่สุดและเขียน S3 ผู้ใช้สร้างทีละใบ จึงจำกัด 1 req/s
+#   โควตา Lambda 1000 แล้ว คอขวดคือ connection ของ RDS db.t3.micro (ราว 60-85, Lambda 1 ตัว = 1 connection)
+#   ทุก route: 50 req/s burst 50 ให้ต่ำกว่า connection ของ RDS
+#   GET /claims/{id}/pdf ใช้ CPU มากและเขียน S3 จึงจำกัด 2 req/s burst 5
 set -euo pipefail
 
 : "${API_ID:?ต้องตั้งค่า API_ID เช่น API_ID=39eee8bl4b}"
 REGION="${REGION:-us-east-1}"
 STAGE_NAME='$default'
-RATE_LIMIT="${RATE_LIMIT:-20}"     # request ต่อวินาที (เฉลี่ย) ของทั้ง API
-BURST_LIMIT="${BURST_LIMIT:-10}"   # request ที่รับได้ในทันทีเมื่อมาพร้อมกัน
+RATE_LIMIT="${RATE_LIMIT:-50}"     # request ต่อวินาที (เฉลี่ย) ของทั้ง API
+BURST_LIMIT="${BURST_LIMIT:-50}"   # request ที่รับได้ในทันทีเมื่อมาพร้อมกัน
 PDF_ROUTE='GET /claims/{id}/pdf'
-PDF_RATE="${PDF_RATE:-1}"
-PDF_BURST="${PDF_BURST:-2}"
+PDF_RATE="${PDF_RATE:-2}"
+PDF_BURST="${PDF_BURST:-5}"
 DRY_RUN="${DRY_RUN:-0}"
 
 show() {
