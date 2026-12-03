@@ -85,7 +85,7 @@ function exportCsv() {
   if (!list.length) { toast('ไม่มีรายการให้ส่งออก', true); return; }
   const rows = [['เลขที่', 'บทบาท', 'ผู้ขอ', 'รายการ', 'วิชา', 'งานเดือน', 'รอบการเบิก', 'ชั่วโมง', 'ยอดเบิก (บาท)', 'สถานะ', 'ช่องทาง', 'ยื่นเมื่อ'],
     ...list.map((c) => [c.claimId, ROLE_TH[c.role], c.requesterName, itemLabel(c), courseFull(c), thMonth(c.month), roundLabel(roundKey(c)),
-      c.totalHours, c.totalAmount, statusOf(c.status, c.printMethod).th, PRINT_METHOD[c.printMethod]?.short || '', c.submittedAt ? thDateTime(c.submittedAt) : ''])];
+      c.totalHours, c.totalAmount, statusOf(c.status, c.printMethod).th, PRINT_METHOD[c.printMethod]?.short || '', c.submittedAt ? submittedText(c) : ''])];
   const month = $('fMonth').value;
   downloadCsv(`คำขอ_${month ? `งานเดือน_${month}_` : ''}${todayIso()}.csv`, rows);
 }
