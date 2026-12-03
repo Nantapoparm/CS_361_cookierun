@@ -70,7 +70,7 @@ function render() {
 
   if (!list.length) {
     // ST4 — ไม่พบคำขอ
-    $('tableCard').innerHTML = `<div class="state"><span class="ic" aria-hidden="true">🔍</span>
+    $('tableCard').innerHTML = `<div class="state"><span class="ic" aria-hidden="true">${icon('search')}</span>
       <h3>${all.length ? 'ไม่พบคำขอตามตัวกรอง' : 'ยังไม่มีคำขอ'}</h3>
       <p>${all.length ? 'ลองเปลี่ยนรอบการเบิกหรือสถานะ · ถ้ายังไม่เคยสร้างคำขอ เริ่มจากปฏิทินได้เลย' : 'เริ่มจากบันทึกคาบในปฏิทิน แล้วสร้างคำขอได้ในคลิกเดียว'}</p>
       <div class="state-btns">${anyFilter ? '<button type="button" class="btn ghost" id="clear2">ล้างตัวกรอง</button>' : ''}<a class="btn" href="form.html">สร้างคำขอใหม่</a></div></div>`;

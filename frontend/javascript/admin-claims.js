@@ -56,7 +56,7 @@ function render() {
   ['fRole', 'fStatus', 'fMonth', 'fRound', 'fCourse'].forEach((id) => $(id).classList.toggle('on', !!$(id).value));
   renderCounts();
   if (!list.length) {
-    $('tableCard').innerHTML = `<div class="state"><span class="ic" aria-hidden="true">🔍</span><h3>ไม่พบคำขอตามตัวกรอง</h3>
+    $('tableCard').innerHTML = `<div class="state"><span class="ic" aria-hidden="true">${icon('search')}</span><h3>ไม่พบคำขอตามตัวกรอง</h3>
       <p>ลองเปลี่ยนบทบาท สถานะ เดือน หรือรอบการเบิก</p>${any ? '<div class="state-btns"><button type="button" class="btn ghost" id="clear2">ล้างตัวกรอง</button></div>' : ''}</div>`;
     $('clear2')?.addEventListener('click', clearFilters);
     $('pageInfo').textContent = ''; $('pager').innerHTML = '';

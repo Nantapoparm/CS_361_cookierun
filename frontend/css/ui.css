@@ -246,6 +246,10 @@ body.app .content { max-width: var(--app-max); }
 
 .state { display: grid; justify-items: center; gap: 10px; padding: 44px 24px; text-align: center; }
 .state .ic { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 14px; background: var(--line-soft); border: 1px dashed var(--line); font-size: 30px; }
+.state .ic .hi { width: 34px; height: 34px; color: var(--ink-muted); }
+/* Heroicons: ไอคอนในกล่องตัวเลือก และไอคอนเตือนในบรรทัดข้อความ */
+.choice .ic .hi { width: 22px; height: 22px; }
+.hi-inline { display: inline-block; width: 1.1em; height: 1.1em; margin-right: 4px; vertical-align: -0.2em; }
 .state.error .ic { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); font-weight: 700; }
 .state h3 { font-size: 18px; font-weight: 700; }
 .state p { font-size: 13.5px; color: var(--ink-muted); max-width: 420px; }
