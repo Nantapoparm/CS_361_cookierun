@@ -9,7 +9,7 @@
 // Output: ยืนยันยื่น → (ยังไม่มีคำขอ) POST /claims { offeringId, month, items } หรือ (มีร่างแล้ว) PUT /claims/{id} { items } → POST /claims/{id}/submit { printMethod }
 //         เปลี่ยนใจจากปริ้นเองเป็นเซ็นที่เคาน์เตอร์: PUT /claims/{id}/print-method
 
-let user, claim, claims = [], rates = [], pdf = null;
+let user, claim, claims = [], rates = [], pdf = null, actions = [];
 let draft = null;   // ข้อมูลจากขั้นที่ 1 ที่ยังไม่บันทึก (โหมด preview)
 let method = 'sign_with_staff';
 const student = () => user.role === 'student_helper';
@@ -168,6 +168,7 @@ async function confirmSubmit() {
       try {
         const id = draft ? await persistDraft() : claim.claimId;
         claim = await api.submitClaim(id, method);
+        actions = await api.getActions(claim.claimId).catch(() => []);
         clearDraftPreview();
       } catch (err) { throw new Error(errorText(err)); }
     }
@@ -218,7 +219,7 @@ function renderDone() {
   const canSwitch = self && claim.status === 'submitted';
   $('body').innerHTML = `<div class="preview-layout done">
       <section class="card">
-        ${alertHtml('success', `<b>${self ? 'ส่งคำขอ' : 'ยื่นคำขอ'} #${esc(claim.claimId)} ${self ? 'ให้เจ้าหน้าที่ตรวจแล้ว' : 'แล้ว'}</b> — ${esc(thDateTime(claim.submittedAt))}${self ? ' · ช่องทาง ปริ้นเซ็นเอง' : ''} · สถานะ ${chip(claim.status, claim.printMethod)}`)}
+        ${alertHtml('success', `<b>${self ? 'ส่งคำขอ' : 'ยื่นคำขอ'} #${esc(claim.claimId)} ${self ? 'ให้เจ้าหน้าที่ตรวจแล้ว' : 'แล้ว'}</b> — ${esc(submittedText(claim, actions))}${self ? ' · ช่องทาง ปริ้นเซ็นเอง' : ''} · สถานะ ${chip(claim.status, claim.printMethod)}`)}
         <div class="stepper-wrap">${stepperHtml(claim.status, claim.printMethod)}</div>
         <h2 class="next-h">ขั้นตอนถัดไป: ${esc(headline)}</h2><div class="rule"></div>
         <ol class="next-steps">${steps.join('')}</ol>
@@ -270,7 +271,7 @@ async function init() {
       return;
     }
     [claim, claims, rates] = await Promise.all([api.getClaim(q.get('id') || ''), api.getClaims(), api.getRates()]);
-    if (q.get('done') && !EDITABLE.includes(claim.status)) { renderDone(); return; }
+    if (q.get('done') && !EDITABLE.includes(claim.status)) { actions = await api.getActions(claim.claimId).catch(() => []); renderDone(); return; }
     if (!EDITABLE.includes(claim.status)) { location.replace(`detail.html?id=${encodeURIComponent(claim.claimId)}`); return; }
     if (!claim.items.length) { location.replace(`form.html?id=${encodeURIComponent(claim.claimId)}`); return; }
     method = student() ? STUDENT_METHOD : claim.printMethod || 'sign_with_staff';

@@ -125,7 +125,7 @@ function render(resubmitted) {
 
   $('body').innerHTML = `
     <section class="card status-card">
-      <div class="status-row"><span>สถานะ ${chip(c.status, c.printMethod)}</span><span class="muted">อัปเดตล่าสุด ${esc(thDateTime(c.updatedAt))}</span></div>
+      <div class="status-row"><span>สถานะ ${chip(c.status, c.printMethod)}</span><span class="muted">อัปเดตล่าสุด ${esc(updatedText(c, actions))}</span></div>
       ${stepperHtml(c.status, c.printMethod)}
     </section>
     <div class="section-gap">${nextBox(resubmitted)}</div>
@@ -216,7 +216,10 @@ async function init() {
     actions = await api.getActions(claim.claimId).catch(() => []);
     const again = q.get('resubmitted') === '1';
     render(again);
-    if (again) { toast(`ยื่นคำขอ #${claim.claimId} อีกครั้งเรียบร้อย`); history.replaceState(null, '', `detail.html?id=${encodeURIComponent(claim.claimId)}`); }
+    const saved = q.get('saved') === '1';
+    if (again) toast(`ยื่นคำขอ #${claim.claimId} อีกครั้งเรียบร้อย`);
+    else if (saved) toast(`บันทึกร่าง #${claim.claimId} แล้ว`);
+    if (again || saved) history.replaceState(null, '', `detail.html?id=${encodeURIComponent(claim.claimId)}`);
   } catch (err) {
     $('body').innerHTML = '';
     showErrorState($('body'), err.code === 'NOT_FOUND' ? 'ไม่พบคำขอนี้' : 'โหลดคำขอไม่สำเร็จ', err, err.code === 'NOT_FOUND' ? null : () => location.reload());
