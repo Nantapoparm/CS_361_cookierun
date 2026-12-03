@@ -98,7 +98,8 @@ async function load() {
       student ? api.getWorkDays(period.claimMonth) : api.getSchedule(period.claimMonth)
     ]);
     // รายการที่จะเบิกในเดือนนี้ (ไม่นับงดสอน) และชั่วโมงต่อวิชา
-    const items = student ? month.items : month.periods.filter((x) => x.kind !== 'cancelled').map((x) => ({ ...x, hours: hoursBetween(x.startTime, x.endTime) }));
+    const hol = holidayMap(month); // FB-05: คาบตามตารางที่ตรงวันหยุดไม่นับ
+    const items = student ? month.items : month.periods.filter((x) => countsHours(x, hol)).map((x) => ({ ...x, hours: hoursBetween(x.startTime, x.endTime) }));
     const courses = month.courses;
     const round = {};
     // คาบจาก teaching_histories อาจไม่มี offeringId → หาวิชาด้วย sameOffering (เทียบ courseId) แล้วรวมตาม offeringId ของวิชา

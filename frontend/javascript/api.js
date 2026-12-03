@@ -122,6 +122,7 @@ const normTerms = (list) => {
      offeringId?, instructorName? (TA),
      FB-01 คาบชดเชย: cancelledHistoryId (คาบที่งดสอนที่ชดเชย), cancelledStartTime ;
            คาบงดสอน: makeupHours (ชดเชยไปแล้ว), remainingMakeupHours (ยังชดเชยได้) ; คาบอื่น = null }
+   holiday (FB-05, GET /schedule → holidays) = { date:'2026-12-07', name:'วันหยุดชดเชยวันพ่อ...' } 
    course (วิชาของผู้ใช้ในภาคนี้) = { offeringId, courseId, courseName, section?, type, room?, instructorName? }
    workDay (วันทำงาน นศ.ช่วยงาน, work_information) = { workId, offeringId, workDate, startTime, endTime, hours, Remark }
    claim = { claimId, status, printMethod, role, offeringId, courseId, courseName, section?, type, room?, instructorName?,
@@ -149,6 +150,10 @@ function normPeriod(p) {
     description: PERIOD_KINDS.includes(String(p.description || '').trim().toLowerCase()) ? '' : (p.description ?? p.reason ?? '')
   };
 }
+// FB-05: วันหยุดนักขัตฤกษ์ → { 'YYYY-MM-DD': ชื่อ } ; คาบตามตารางที่ตรงวันหยุดไม่นับชั่วโมง (คาบชดเชยยังนับ) ตรงกับ Lambda autofillClaim
+const normHolidays = (list) => (list || []).map((h) => ({ date: String(h.date || h.holidayDate || '').slice(0, 10), name: h.name || h.holidayName || 'วันหยุด' })).filter((h) => h.date);
+const holidayMap = (data) => Object.fromEntries((data?.holidays || []).map((h) => [h.date, h.name]));
+const countsHours = (p, hol) => p.kind !== 'cancelled' && !(p.kind === 'regular' && hol?.[p.date]);
 // คาบ / คำขอเป็นของวิชาเดียวกันไหม: มี offeringId ทั้งคู่ → เทียบ offeringId ; ไม่งั้นเทียบ courseId
 // (คาบจาก teaching_histories ไม่มี offeringId แต่ courses จาก course_offerings มี)
 const sameOffering = (a, b) => (a?.offeringId != null && b?.offeringId != null
@@ -223,7 +228,7 @@ const api = {
   getSchedule: async (month, sessionId) => {
     if (sessionId == null && !API_CONFIG.USE_MOCK) {
       const parts = await Promise.all(SESSIONS.map((s) => api.getSchedule(month, s.id)));
-      const merged = { month, periods: [], summary: [], courses: [] };
+      const merged = { month, periods: [], summary: [], courses: [], holidays: parts[0]?.holidays || [] };
       parts.forEach((p) => {
         merged.periods.push(...p.periods); merged.summary.push(...p.summary); merged.courses.push(...p.courses);
         if (p.allCourses) merged.allCourses = [...(merged.allCourses || []), ...p.allCourses];
@@ -234,7 +239,7 @@ const api = {
     const d = await request('GET', '/schedule' + qs({ month, sessionId }));
     const periods = (d?.periods || []).map(normPeriod).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
     // courses = วิชาของผู้ใช้ ; allCourses = ทุกวิชาที่เปิดในภาค (ตัวเลือกตอนเพิ่มคาบ — Lambda เก่าไม่ส่งมา)
-    return { month, periods, summary: d?.summary || [], courses: d?.courses?.length || d?.allCourses ? (d.courses || []) : coursesOf(periods), ...(d?.allCourses ? { allCourses: d.allCourses } : {}) };
+    return { month, periods, summary: d?.summary || [], courses: d?.courses?.length || d?.allCourses ? (d.courses || []) : coursesOf(periods), ...(d?.allCourses ? { allCourses: d.allCourses } : {}), holidays: normHolidays(d?.holidays) };
   },
   // body = { courseId, sessionId, startTime, endTime (ISO 8601), room, description = regular | cancelled | makeup, repeatUntil? (POST เท่านั้น),
   //          cancelledHistoryId (บังคับเมื่อ description = makeup: historyId ของคาบงดสอน วิชาและ session เดียวกัน ชั่วโมงชดเชยรวมไม่เกินที่งด) }
@@ -265,7 +270,7 @@ const api = {
       return { workId: p.historyId, offeringId: p.offeringId ?? c.offeringId, courseId: p.courseId, courseName: p.courseName || c.courseName || '', sessionId: p.sessionId ?? c.sessionId,
         workDate: p.date, startTime: p.startTime, endTime: p.endTime, hours: hoursBetween(p.startTime, p.endTime), Remark: p.description || '' };
     });
-    return { month, items, courses: s.courses, ...(s.allCourses ? { allCourses: s.allCourses } : {}) };
+    return { month, items, courses: s.courses, ...(s.allCourses ? { allCourses: s.allCourses } : {}), holidays: s.holidays || [] };
   },
   createWorkDay:   (body)     => (API_CONFIG.USE_MOCK ? request('POST', '/work-days', body) : api.createSchedule(workToSchedule(body))),
   updateWorkDay:   (id, body) => (API_CONFIG.USE_MOCK ? request('PUT', `/work-days/${encodeURIComponent(id)}`, body) : api.updateSchedule(id, workToSchedule(body))),
@@ -652,6 +657,9 @@ async function mockRequest(method, path, body) {
   }
 
   /* ----- ปฏิทินคาบสอน ----- */
+  // FB-05: ตัวอย่างวันหยุด (ของจริงมาจากตาราง holidays ที่ Lambda syncHolidays ดึงจาก ธปท.)
+  const MOCK_HOLIDAYS = [{ date: '2026-10-13', name: 'วันนวมินทรมหาราช' }, { date: '2026-10-23', name: 'วันปิยมหาราช' },
+    { date: '2026-12-07', name: 'ชดเชยวันคล้ายวันพระราชสมภพ ร.9 / วันชาติ / วันพ่อแห่งชาติ' }, { date: '2026-12-10', name: 'วันรัฐธรรมนูญ' }, { date: '2026-12-31', name: 'วันสิ้นปี' }];
   // FB-01: เติมข้อมูลการชดเชยแบบเดียวกับ Lambda getSchedule
   const usedMakeup = (id, skipId) => db.schedule.filter((m) => m.cancelledHistoryId === id && m.historyId !== skipId).reduce((t, m) => t + hoursBetween(m.startTime, m.endTime), 0);
   const withMakeup = (s) => {
@@ -681,7 +689,7 @@ async function mockRequest(method, path, body) {
       row.periods += 1; row.hours += hoursBetween(s.startTime, s.endTime);
     });
     const courses = myCourses.map(({ weekdays, start, end, ...c }) => ({ ...c, sessionId: 1, weekdays, startTime: start, endTime: end }));
-    return done({ month: ym, periods, summary, courses });
+    return done({ month: ym, periods, summary, courses, holidays: MOCK_HOLIDAYS.filter((h) => h.date.startsWith(ym)) });
   }
   const sch = p.match(/^\/schedule(?:\/(\d+))?$/);
   if (sch) {

@@ -29,7 +29,8 @@ function sourceOf(c) {
   if (student()) {
     return monthData.items.filter((w) => sameCourse(w, c)).map((w) => ({ workDate: w.workDate, startTime: w.startTime, endTime: w.endTime, hours: w.hours, Remark: w.Remark || '', kind: 'regular' }));
   }
-  return monthData.periods.filter((p) => sameCourse(p, c) && p.kind !== 'cancelled').map((p) => ({
+  const hol = holidayMap(monthData); // FB-05: คาบตามตารางที่ตรงวันหยุดไม่ดึงเข้าคำขอ
+  return monthData.periods.filter((p) => sameCourse(p, c) && countsHours(p, hol)).map((p) => ({
     workDate: p.date, startTime: p.startTime, endTime: p.endTime, hours: hoursBetween(p.startTime, p.endTime),
     // FB-01: หมายเหตุบอกวันที่ของคาบที่งดสอน (คาบชดเชยเก่าที่ไม่ได้ผูกคาบงด ใช้แบบเดิม)
     Remark: p.kind !== 'makeup' ? '' : p.cancelledStartTime
