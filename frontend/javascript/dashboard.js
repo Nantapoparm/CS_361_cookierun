@@ -1,6 +1,6 @@
 // dashboard.js — ประวัติคำขอ (Figma I10 · ST4 ไม่มีข้อมูล · ST5 โหลดไม่สำเร็จ)
 // Input : GET /claims (ผู้ใช้มาจาก token) + GET /terms + GET /current-period (ภาคเริ่มต้น)
-// Output: ตารางคำขอ (งานเดือนใหม่ → เก่า) กรองภาค / รอบ / วิชา / สถานะ / เลขที่ ฝั่งหน้าเว็บ
+// Output: ตารางคำขอ (งานเดือนใหม่ → เก่า) กรองภาค / งานเดือน / รอบ / วิชา / สถานะ / เลขที่ ฝั่งหน้าเว็บ
 //         แท็บนับตามสถานะ แถวรวมชั่วโมงและยอดเบิกของทุกหน้าตามตัวกรอง
 
 let all = [];
@@ -24,9 +24,9 @@ const groupOf = (k) => GROUPS.find((g) => g.key === k);
 
 // กรองทุกอย่างยกเว้นแท็บสถานะ (แท็บนับจากผลนี้)
 function baseFiltered() {
-  const term = $('fTerm').value, cycle = $('fCycle').value, course = $('fCourse').value;
+  const term = $('fTerm').value, month = $('fMonth').value, cycle = $('fCycle').value, course = $('fCourse').value;
   const q = $('fSearch').value.trim().replace(/^#/, '');
-  return all.filter((c) => (!term || c.term === term) && (!cycle || String(cycleOf(c)) === cycle) &&
+  return all.filter((c) => (!term || c.term === term) && (!month || c.month === month) && (!cycle || String(cycleOf(c)) === cycle) &&
     (!course || courseShort(c) === course) && (!q || c.claimId.includes(q)));
 }
 function filtered() {
@@ -61,10 +61,11 @@ function render() {
   page = Math.min(Math.max(1, page), pages);
   const start = (page - 1) * PAGE_SIZE, slice = list.slice(start, start + PAGE_SIZE);
   const term = $('fTerm').selectedOptions[0];
-  $('lead').textContent = `${$('fTerm').value ? term.textContent : 'ทุกภาคการศึกษา'} · ${list.length} รายการ`;
-  const anyFilter = ['fTerm', 'fCycle', 'fCourse', 'fStatus', 'fSearch'].some((id) => $(id).value && !(id === 'fTerm' && $(id).value === defaultTerm)) || group;
+  const month = $('fMonth').value;
+  $('lead').textContent = `${$('fTerm').value ? term.textContent : 'ทุกภาคการศึกษา'}${month ? ` · งานเดือน ${thMonth(month)}` : ''} · ${list.length} รายการ`;
+  const anyFilter = ['fTerm', 'fMonth', 'fCycle', 'fCourse', 'fStatus', 'fSearch'].some((id) => $(id).value && !(id === 'fTerm' && $(id).value === defaultTerm)) || group;
   $('fClear').hidden = !anyFilter;
-  ['fCycle', 'fCourse', 'fStatus'].forEach((id) => $(id).classList.toggle('on', !!$(id).value));
+  ['fMonth', 'fCycle', 'fCourse', 'fStatus'].forEach((id) => $(id).classList.toggle('on', !!$(id).value));
   renderCounts();
 
   if (!list.length) {
@@ -81,7 +82,8 @@ function render() {
   if (!$('rows')) restoreTable();
   $('rows').innerHTML = slice.map(row).join('');
   const h = list.reduce((s, c) => s + Number(c.totalHours || 0), 0), a = list.reduce((s, c) => s + Number(c.totalAmount || 0), 0);
-  $('foot').innerHTML = `<tr class="sum"><td colspan="4">รวม ${list.length} รายการ</td><td data-label="ชม." class="num">${num(h)}</td><td data-label="ยอดเบิก (บาท)" class="num">${num(a)}</td><td colspan="2"></td></tr>`;
+  // FB-03: เลือกงานเดือน → แถวรวม = ยอดของทุกวิชาในเดือนนั้น
+  $('foot').innerHTML = `<tr class="sum"><td colspan="4">รวม${month && !$('fCourse').value ? `ทุกวิชา เดือน ${esc(thMonth(month))}` : ''} ${list.length} รายการ</td><td data-label="ชม." class="num">${num(h)}</td><td data-label="ยอดเบิก (บาท)" class="num">${num(a)}</td><td colspan="2"></td></tr>`;
   $('pageInfo').textContent = `แสดง ${start + 1}–${start + slice.length} จาก ${list.length} รายการ`;
   $('pager').innerHTML = pages <= 1 ? `<span class="pg on" aria-current="page">1</span>` :
     `<button type="button" class="pg" data-p="${page - 1}"${page === 1 ? ' disabled' : ''} aria-label="หน้าก่อน">‹</button>` +
@@ -95,7 +97,7 @@ const restoreTable = () => { $('tableCard').innerHTML = tableHtml; };
 let defaultTerm = '';
 function clearFilters() {
   $('fTerm').value = defaultTerm;
-  ['fCycle', 'fCourse', 'fStatus', 'fSearch'].forEach((id) => { $(id).value = ''; });
+  ['fMonth', 'fCycle', 'fCourse', 'fStatus', 'fSearch'].forEach((id) => { $(id).value = ''; });
   group = '';
   page = 1;
   render();
@@ -115,6 +117,8 @@ async function load() {
     $('fTerm').innerHTML = '<option value="">ทุกภาคการศึกษา</option>' + [...ids].sort((a, b) => key(b) - key(a)).map((id) => `<option value="${esc(id)}">ภาค ${esc(termLabel(id))}</option>`).join('');
     defaultTerm = period ? `${period.semester}-${be(period.academicYear)}` : '';
     if (ids.has(defaultTerm)) $('fTerm').value = defaultTerm;
+    const months = [...new Set(all.map((c) => c.month).filter(Boolean))].sort().reverse();
+    $('fMonth').innerHTML = '<option value="">ทุกเดือน</option>' + months.map((m) => `<option value="${esc(m)}">${esc(thMonth(m))}</option>`).join('');
     $('fCourse').innerHTML = '<option value="">ทุกวิชา</option>' + [...new Set(all.map(courseShort))].sort().map((c) => `<option>${esc(c)}</option>`).join('');
     render();
   } catch (err) {
@@ -130,7 +134,7 @@ async function initHistory() {
   if (!user) return;
   tableHtml = $('tableCard').innerHTML;
   $('fStatus').insertAdjacentHTML('beforeend', GROUPS.map((g) => `<option value="${g.key}">${esc(g.th)}</option>`).join(''));
-  ['fTerm', 'fCycle', 'fCourse', 'fStatus'].forEach((id) => $(id).addEventListener('change', () => { page = 1; if (id === 'fStatus') group = ''; render(); }));
+  ['fTerm', 'fMonth', 'fCycle', 'fCourse', 'fStatus'].forEach((id) => $(id).addEventListener('change', () => { page = 1; if (id === 'fStatus') group = ''; render(); }));
   $('fSearch').addEventListener('input', () => { page = 1; render(); });
   $('fClear').addEventListener('click', clearFilters);
   $('counts').addEventListener('click', (e) => {
