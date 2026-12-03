@@ -28,7 +28,7 @@ function summaryHtml(withMethod) {
     ['แบบฟอร์ม', formName()],
     [student() ? 'งาน' : 'วิชา', `${courseSec(claim)}${tabInfo()}`],
     ...(user.role === 'ta' ? [['ผู้เซ็นรับรอง', claim.instructorName || '-']] : []),
-    ['งานเดือน', `${thMonth(claim.month)} · รอบที่ ${cycleOf(claim)}`],
+    ['งานเดือน', `${thMonth(claim.month)}${claim.deadline ? ` · ${periodTitle(claim)}` : ''}`],
     ['ชั่วโมง', countTxt()],
     ['ยอดเบิก', baht(claim.totalAmount)],
     ...(user.role === 'ta' || student() ? [['เพดานรวม', capTxt()]] : []),

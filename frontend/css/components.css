@@ -117,7 +117,7 @@
 
 /* ---------- การ์ดรอบการเบิก ---------- */
 
-.cycles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+.cycles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
 .cycle {
   background: var(--card);
   border: 1px solid var(--line);
@@ -212,6 +212,7 @@
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
+  white-space: nowrap; /* ป้ายบรรทัดเดียว สูงเท่ากันทุกขั้น */
 }
 /* จุดกว้าง 15px ต้องให้จุดกึ่งกลางตรงกับเส้นแนวตั้งที่ 157px พอดี */
 .tl-dot {

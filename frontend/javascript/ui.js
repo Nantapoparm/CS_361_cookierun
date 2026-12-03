@@ -144,22 +144,19 @@ function periodFromDate(today = new Date()) {
 }
 // รอบจากวันสิ้นสุด: วันที่ ≤ 5 = รอบ 1, 6–10 = รอบ 2
 const cycleOf = (p) => p.cycle || (parseDay(p.deadline).getDate() <= 5 ? 1 : 2);
-// 'รอบที่ 1 · ภายใน 5 ต.ค. 2569' / 'รอบที่ 2 · 6–10 ต.ค. 2569'
-function periodTitle(p) {
-  const d = parseDay(p.deadline), mon = `${TH_MON[d.getMonth()]} ${be(d.getFullYear())}`;
-  return cycleOf(p) === 1 ? `รอบที่ 1 · ภายใน 5 ${mon}` : `รอบที่ 2 · 6–10 ${mon}`;
-}
-// คำขอแสดงรอบแบบสั้น: 'รอบที่ 1 ต.ค.'
-const cycleShort = (c) => (c.deadline ? `รอบที่ ${cycleOf(c)} ${TH_MON[parseDay(c.deadline).getMonth()]}` : '-');
+// FB-04: เจ้าหน้าที่เบิกเดือนละ 1 รอบ → หน้าเว็บแสดงแค่ "รอบเดือน" (เดือนของ deadline) ไม่แสดงรอบที่ 1/2 วันที่ และวันที่เหลือ
+// (Backend ยังคิด deadline วันที่ 5 / 10 อยู่ — รอสรุปช่วงวันรับคำขอกับเจ้าหน้าที่)
+const roundMonth = (p) => String(p?.deadline || '').slice(0, 7);
+// 'รอบเดือน ต.ค. 2569'
+const periodTitle = (p) => (roundMonth(p) ? `รอบเดือน ${thMonth(roundMonth(p))}` : '-');
+// คำขอแสดงรอบแบบสั้น: 'รอบเดือน ต.ค.'
+const cycleShort = (c) => (c.deadline ? `รอบเดือน ${TH_MON[parseDay(c.deadline).getMonth()]}` : '-');
 
 // การ์ดรอบการเบิกปัจจุบัน (พื้นกรมท่า)
 function periodCardHtml(p) {
-  const due = parseDay(p.deadline), mon = `${TH_MON[due.getMonth()]}`;
-  const foot = cycleOf(p) === 1 ? `<div class="foot">รอบที่ 2: 6–10 ${mon} · หลังวันที่ 10 เลื่อนไปรอบถัดไป</div>` : '';
   return `<div class="eyebrow">รอบการเบิกปัจจุบัน</div>
     <div class="t">${esc(periodTitle(p))}</div>
-    <div class="d">สำหรับงานเดือน ${esc(thMonthLong(p.claimMonth))}</div>
-    <div class="left">เหลืออีก <b>${esc(p.daysLeft)}</b> วัน</div>${foot}`;
+    <div class="d">สำหรับงานเดือน ${esc(thMonthLong(p.claimMonth))}</div>`;
 }
 
 // ขั้นตอน 3 ขั้นของ Flow สร้างคำขอ: step = 1 | 2 | 3

@@ -92,7 +92,7 @@ function render(resubmitted) {
   const editable = EDITABLE.includes(c.status);
   $('eyebrow').innerHTML = `<a href="dashboard.html">ประวัติคำขอ</a> › #${esc(c.claimId)}`;
   $('title').textContent = `คำขอ #${c.claimId} · ${courseShort(c)}`;
-  $('lead').textContent = `งานเดือน ${thMonth(c.month)}${c.deadline ? ` · รอบที่ ${cycleOf(c)} (ภายใน ${thDate(c.deadline, false)})` : ''}`;
+  $('lead').textContent = `งานเดือน ${thMonth(c.month)}${c.deadline ? ` · ${periodTitle(c)}` : ''}`;
   // ยกเลิก: เฉพาะคำขอที่เจ้าหน้าที่ยังไม่ได้ตรวจ (FIX-04) ; ลบ: เฉพาะร่าง (FIX-05)
   const canCancel = c.status === 'submitted' && feature('cancelClaim');
   const canDelete = c.status === 'draft' && feature('deleteDraft');

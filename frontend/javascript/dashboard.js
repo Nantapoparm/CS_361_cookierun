@@ -26,7 +26,7 @@ const groupOf = (k) => GROUPS.find((g) => g.key === k);
 function baseFiltered() {
   const term = $('fTerm').value, month = $('fMonth').value, cycle = $('fCycle').value, course = $('fCourse').value;
   const q = $('fSearch').value.trim().replace(/^#/, '');
-  return all.filter((c) => (!term || c.term === term) && (!month || c.month === month) && (!cycle || String(cycleOf(c)) === cycle) &&
+  return all.filter((c) => (!term || c.term === term) && (!month || c.month === month) && (!cycle || roundMonth(c) === cycle) &&
     (!course || courseShort(c) === course) && (!q || c.claimId.includes(q)));
 }
 function filtered() {
@@ -117,6 +117,9 @@ async function load() {
     $('fTerm').innerHTML = '<option value="">ทุกภาคการศึกษา</option>' + [...ids].sort((a, b) => key(b) - key(a)).map((id) => `<option value="${esc(id)}">ภาค ${esc(termLabel(id))}</option>`).join('');
     defaultTerm = period ? `${period.semester}-${be(period.academicYear)}` : '';
     if (ids.has(defaultTerm)) $('fTerm').value = defaultTerm;
+    // FB-04: รอบการเบิก = เดือนละ 1 รอบ (เดือนของ deadline)
+    const rounds = [...new Set(all.map(roundMonth).filter(Boolean))].sort().reverse();
+    $('fCycle').innerHTML = '<option value="">ทุกรอบการเบิก</option>' + rounds.map((m) => `<option value="${esc(m)}">${esc(periodTitle({ deadline: m }))}</option>`).join('');
     const months = [...new Set(all.map((c) => c.month).filter(Boolean))].sort().reverse();
     $('fMonth').innerHTML = '<option value="">ทุกเดือน</option>' + months.map((m) => `<option value="${esc(m)}">${esc(thMonth(m))}</option>`).join('');
     $('fCourse').innerHTML = '<option value="">ทุกวิชา</option>' + [...new Set(all.map(courseShort))].sort().map((c) => `<option>${esc(c)}</option>`).join('');

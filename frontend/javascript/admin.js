@@ -5,14 +5,11 @@
 
 const statHtml = (n, label) => `<b>${esc(n)}</b><span>${esc(label)}</span>`;
 
-// การ์ดรอบของเจ้าหน้าที่: รับคำขอ 1–5 / 6–10 · ส่งการเงิน 3 วันหลังปิดรับ
+// การ์ดรอบของเจ้าหน้าที่ (FB-04: เดือนละ 1 รอบ แสดงแค่เดือน)
 function periodAdminHtml(p) {
-  const due = parseDay(p.deadline), mon = TH_MON[due.getMonth()];
-  const fin = new Date(due.getFullYear(), due.getMonth(), due.getDate() + 3);
   return `<div class="eyebrow">รอบการเบิกปัจจุบัน</div>
-    <div class="t">รอบที่ ${cycleOf(p)} · ${esc(thMonth(p.deadline.slice(0, 7)))}</div>
-    <div class="d">รับคำขอ ${cycleOf(p) === 1 ? '1–5' : '6–10'} ${esc(mon)} · ส่งการเงิน ${fin.getDate()} ${esc(TH_MON[fin.getMonth()])}</div>
-    <div class="left">เหลืออีก <b>${esc(p.daysLeft)}</b> วัน</div>`;
+    <div class="t">${esc(periodTitle(p))}</div>
+    <div class="d">สำหรับงานเดือน ${esc(thMonthLong(p.claimMonth))}</div>`;
 }
 
 const pendRow = (c) => `<tr>
@@ -34,13 +31,12 @@ async function load() {
   try {
     const [p, data] = await Promise.all([api.getCurrentPeriod(), api.adminClaims()]);
     const all = data.items;
-    const round = `${p.deadline.slice(0, 7)}|${cycleOf(p)}`;
+    const round = roundMonth(p);
     const inRound = all.filter((c) => roundKey(c) === round);
     const by = (k) => all.filter(ADMIN_GROUPS.find((g) => g.key === k).test).length;
     const pending = all.filter((c) => c.status === 'submitted').sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
 
-    const dm = parseMonth(p.deadline.slice(0, 7));
-    $('lead').textContent = `รอบที่ ${cycleOf(p)} เดือน ${thMonth(p.deadline.slice(0, 7))} (งานเดือน ${TH_MON[parseMonth(p.claimMonth).getMonth()]}) · ปิดรับ ${parseDay(p.deadline).getDate()} ${TH_MON[dm.getMonth()]}`;
+    $('lead').textContent = `${periodTitle(p)} (งานเดือน ${TH_MON[parseMonth(p.claimMonth).getMonth()]})`;
     $('btnReview').textContent = `ตรวจคำขอที่รอ (${pending.length})`;
     $('period').innerHTML = periodAdminHtml(p);
     $('sSub').innerHTML = statHtml(pending.length, 'รอตรวจ');
