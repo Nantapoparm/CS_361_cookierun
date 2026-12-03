@@ -93,11 +93,17 @@ function evHtml(e) {
     return `<button ${attrs} class="ev"><b>${esc((e.courseName || 'งาน').split(' ')[0])}</b>${esc(t)} · ${num(e.hours)} ชม.</button>`;
   }
   if (e.kind === 'cancelled') {
+    // FB-01: ชดเชยจากคาบที่งดได้เลย + บอกชั่วโมงที่ยังชดเชยได้
+    const left = Number(e.remainingMakeupHours ?? 0);
+    const mk = user.role !== 'instructor' || e.remainingMakeupHours == null ? ''
+      : left > 0 ? `<a class="ev-link" href="#" data-makeup-for="${esc(e.id)}">+ สอนชดเชย (เหลือ ${num(left)} ชม.)</a>`
+        : '<span class="ev-note">ชดเชยครบแล้ว</span>';
     return `<button ${attrs} class="ev off"><b>${esc(e.description ? 'งดการเรียนการสอน' : 'งดสอน')}</b>${esc(e.description || courseSec(e))}
-      <span class="orig">${esc(courseSec(e))} ${esc(t)}</span></button>`;
+      <span class="orig">${esc(courseSec(e))} ${esc(t)}</span>${mk}</button>`;
   }
   if (e.kind === 'makeup') {
-    return `<button ${attrs} class="ev makeup"><b>สอนชดเชย ${esc(courseShort(e))}</b>${esc(t)}${e.room ? ` · ${esc(e.room)}` : ''}
+    const of = e.cancelledStartTime ? `<span class="ev-note">ชดเชยคาบ ${esc(thDate(String(e.cancelledStartTime).slice(0, 10), false))}</span>` : '';
+    return `<button ${attrs} class="ev makeup"><b>สอนชดเชย ${esc(courseShort(e))}</b>${esc(t)}${e.room ? ` · ${esc(e.room)}` : ''}${of}
       <a class="ev-link" href="makeup.html?month=${esc(e.date.slice(0, 7))}&makeup=${esc(e.id)}">แบบฟอร์ม →</a></button>`;
   }
   const who = user.role === 'ta' && e.instructorName ? ` · ${shortName(e.instructorName)}` : (e.room ? ` · ${e.room}` : '');
@@ -248,10 +254,10 @@ function termEndGuess() {
 
 const radio = (name, value, label, checked) => `<label class="opt"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}> ${esc(label)}</label>`;
 
-function periodForm(e, date) {
+function periodForm(e, date, preset) {
   const isNew = !e;
-  const kind = e?.kind || (user.role === 'instructor' && date ? 'makeup' : 'regular');
-  const ci = e ? pickIdx(e) : 0;
+  const kind = e?.kind || (preset?.cancelled || (user.role === 'instructor' && date) ? 'makeup' : 'regular');
+  const ci = e ? pickIdx(e) : preset?.cancelled ? pickIdx(preset.cancelled) : 0;
   const c = pickCourses[ci] || {};
   return `<div class="form-2">
     ${sessionField(sessionId, !isNew)}
@@ -264,7 +270,11 @@ function periodForm(e, date) {
       <div class="time2"><input type="time" id="fStart" aria-label="เวลาเริ่ม" value="${esc(e?.startTime || c.startTime || '09:00')}"><span>–</span><input type="time" id="fEnd" aria-label="เวลาสิ้นสุด" value="${esc(e?.endTime || c.endTime || '12:00')}"></div>
       <span class="hint" id="fHours"></span><span class="hint warn-text" id="fOverlap" role="status" hidden></span></div>
     <div class="field full"><span class="lbl">ประเภทคาบ</span>
-      <div class="opts">${radio('fKind', 'regular', 'ตามตาราง', kind === 'regular')}${radio('fKind', 'makeup', 'สอนชดเชย', kind === 'makeup')}${radio('fKind', 'cancelled', 'งดสอน (ไม่นับชั่วโมง)', kind === 'cancelled')}</div></div>
+      <div class="opts">${radio('fKind', 'regular', 'ตามตาราง', kind === 'regular')}${radio('fKind', 'makeup', 'สอนชดเชย', kind === 'makeup')}${radio('fKind', 'cancelled', 'งดสอน (ไม่นับชั่วโมง)', kind === 'cancelled')}</div>
+      ${e?.kind === 'cancelled' ? `<span class="hint">คาบงดสอนแก้วิชา วัน และเวลาไม่ได้ — ถ้าสอนตามปกติ ให้เลือก “ตามตาราง” เพื่อยกเลิกการงด${Number(e.makeupHours) > 0 ? ` (ชดเชยไปแล้ว ${num(e.makeupHours)} ชม. ต้องลบคาบชดเชยก่อนจึงยกเลิกการงดได้)` : ''}</span>` : ''}</div>
+    <div class="field full" id="fMakeupWrap" hidden><label for="fCancelled">ชดเชยคาบที่งดสอน</label>
+      <select id="fCancelled"><option value="">กำลังโหลด…</option></select>
+      <span class="hint" id="fCancelledHint"></span></div>
     ${isNew ? `<div class="field full repeat">
       <label class="check"><input type="checkbox" id="fRepeat"> ใช้กับคาบนี้และทุกสัปดาห์ถัดไปในภาค</label>
       <div class="repeat-until" hidden><label for="fUntil">ถึงวันที่</label><input type="date" id="fUntil" value="${esc(termEndGuess())}">
@@ -288,6 +298,26 @@ function workForm(e, date) {
   </div>`;
 }
 
+// FB-01: คาบงดสอนของวิชานี้ (ภาคเดียวกัน ย้อน 3 เดือนถึงเดือนถัดไปจากวันที่เลือก) ที่ยังชดเชยได้
+// ชั่วโมงที่เหลือ = remainingMakeupHours จาก GET /schedule (แก้คาบชดเชยเดิม → บวกชั่วโมงของคาบนั้นคืน)
+async function cancelledOptions(sid, course, date, current) {
+  const ym = (date || todayIso()).slice(0, 7);
+  const lists = await Promise.all([-3, -2, -1, 0, 1].map((n) => fetchMonth(addMonths(ym, n), false, sid).catch(() => null)));
+  const own = current?.kind === 'makeup' ? current.cancelledHistoryId : null;
+  const seen = new Set();
+  return lists.filter(Boolean).flatMap((d) => d.periods || [])
+    .filter((p) => p.kind === 'cancelled' && sameOffering(p, course) && !seen.has(p.historyId) && seen.add(p.historyId))
+    .map((p) => {
+      const back = String(p.historyId) === String(own) ? hoursBetween(current.startTime, current.endTime) : 0;
+      const left = Math.round((Number(p.remainingMakeupHours ?? hoursBetween(p.startTime, p.endTime)) + back) * 100) / 100;
+      return { id: p.historyId, left, label: `${thDate(p.date)} ${timeRange(p.startTime, p.endTime)} · เหลือชดเชย ${num(left)} ชม.` };
+    })
+    .filter((o) => o.left > 0 || String(o.id) === String(own))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+// ข้อความจาก Lambda บางข้อมีชื่อ field / historyId → แปลงให้ผู้ใช้อ่านเข้าใจ
+const friendlyError = (err) => errorText(err).replace(/\s*\(?historyId \d+\)?/g, '').replace(/cancelledHistoryId/g, 'คาบที่งดสอน');
+
 // FB-02: หาคาบ/วันทำงานอื่นของผู้ใช้ที่เวลาทับกัน (ทุกภาค เดือนเดียวกัน ไม่นับคาบงดสอนและรายการที่กำลังแก้)
 async function findOverlap(date, start, end, exceptId) {
   if (!date || hoursBetween(start, end) <= 0) return null;
@@ -298,19 +328,20 @@ async function findOverlap(date, start, end, exceptId) {
 }
 
 let savedSession = null;
-async function openEditor(e, date) {
+async function openEditor(e, date, preset) {
   savedSession = null;
   const isNew = !e;
   // เพิ่มใหม่: ภาคที่แสดงอยู่ไม่มีวิชาก็เปิดได้ เลือกภาคอื่นในหน้าต่าง ; แก้ไข: ภาคเดิมของคาบ (ล็อกไว้)
   if (!isNew && !allCourses.length) { toast('ยังไม่พบรายวิชาของภาคนี้ กรุณาติดต่อเจ้าหน้าที่', true); return; }
   pickCourses = allCourses;
   const c0 = e || pickCourses[0] || {};
+  let mkOpts = [];
   const what = student() ? 'วันทำงาน' : 'คาบสอน';
   const res = await openModal({
     wide: true,
     eyebrow: `${isNew ? 'เพิ่ม' : 'แก้ไข'}${what}`,
-    title: `${student() ? c0.courseName?.split(' ')[0] || 'งาน' : courseShort(c0)} · ${thDateLong(e?.date || date || todayIso())}`,
-    body: student() ? workForm(e, date) : periodForm(e, date),
+    title: `${student() ? c0.courseName?.split(' ')[0] || 'งาน' : courseShort(preset?.cancelled || c0)} · ${thDateLong(e?.date || date || todayIso())}`,
+    body: student() ? workForm(e, date) : periodForm(e, date, preset),
     okText: 'บันทึก',
     extra: isNew ? null : { text: student() ? 'ลบวันนี้' : 'ลบคาบนี้' },
     onOpen: (el) => {
@@ -348,12 +379,53 @@ async function openEditor(e, date) {
         sel.innerHTML = courseOptions(pickCourses, 0, student() ? workLabel : periodLabel);
         sel.disabled = false;
         syncCourse();
+        el.dispatchEvent(new Event('courses-loaded'));
       });
       q('#fRepeat')?.addEventListener('change', () => { q('.repeat-until').hidden = !q('#fRepeat').checked; });
       // "ทุกสัปดาห์" ใช้ได้เฉพาะคาบตามตาราง (งดสอน / ชดเชย เป็นรายคาบ)
       const syncRepeat = () => { if (q('.repeat')) q('.repeat').hidden = el.querySelector('input[name="fKind"]:checked')?.value !== 'regular'; };
       el.querySelectorAll('input[name="fKind"]').forEach((r) => r.addEventListener('change', syncRepeat));
       syncRepeat();
+      // FB-01: คาบงดสอนเดิม → ล็อกวิชา / วัน / เวลา (Lambda ไม่ให้แก้)
+      if (e?.kind === 'cancelled') ['#fCourse', '#fDate', '#fStart', '#fEnd'].forEach((s) => { q(s).disabled = true; });
+      // FB-01: สอนชดเชย → เลือกคาบที่งดสอน
+      const wrap = q('#fMakeupWrap');
+      if (wrap) {
+        let mkSeq = 0;
+        const kindNow = () => el.querySelector('input[name="fKind"]:checked')?.value;
+        const showLeft = () => {
+          const o = mkOpts.find((x) => String(x.id) === q('#fCancelled').value);
+          const h = hoursBetween(q('#fStart').value, q('#fEnd').value);
+          q('#fCancelledHint').textContent = !mkOpts.length
+            ? `ยังไม่มีคาบงดสอนของวิชานี้ที่ชดเชยได้ — คลิกคาบที่ไม่ได้สอนในปฏิทินแล้วเลือก “งดสอน” ก่อน`
+            : !o ? 'เลือกคาบที่ไม่ได้สอน ชั่วโมงชดเชยรวมต้องไม่เกินชั่วโมงที่งด'
+              : h > o.left ? `⚠ ชดเชยได้อีก ${num(o.left)} ชม. แต่คาบนี้ ${num(h)} ชม.` : `ชดเชยได้อีก ${num(o.left)} ชม.`;
+          q('#fCancelledHint').classList.toggle('warn-text', !!o && h > o.left);
+        };
+        const syncMakeup = async () => {
+          wrap.hidden = kindNow() !== 'makeup';
+          if (wrap.hidden) return;
+          const n = ++mkSeq, sel = q('#fCancelled');
+          const want = sel.value || preset?.cancelled?.id || e?.cancelledHistoryId;
+          sel.disabled = true;
+          const c = pickCourses[q('#fCourse').value];
+          let list = [];
+          try { list = c ? await cancelledOptions(Number(q('#fSession').value), c, q('#fDate').value, e) : []; } catch (err) { console.warn(err); }
+          if (n !== mkSeq) return;
+          mkOpts = list;
+          sel.innerHTML = list.length
+            ? '<option value="">— เลือกคาบที่งดสอน —</option>' + list.map((o) => `<option value="${esc(o.id)}"${String(o.id) === String(want) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
+            : '<option value="">ไม่มีคาบงดสอนที่ชดเชยได้</option>';
+          sel.disabled = !list.length;
+          showLeft();
+        };
+        el.querySelectorAll('input[name="fKind"]').forEach((r) => r.addEventListener('change', syncMakeup));
+        ['#fCourse', '#fDate'].forEach((s) => q(s).addEventListener('change', syncMakeup));
+        q('#fCancelled').addEventListener('change', showLeft);
+        ['#fStart', '#fEnd'].forEach((s) => q(s).addEventListener('input', showLeft));
+        el.addEventListener('courses-loaded', syncMakeup);
+        syncMakeup();
+      }
     },
     onOk: async (el) => {
       const q = (s) => el.querySelector(s);
@@ -377,11 +449,18 @@ async function openEditor(e, date) {
           room: q('#fRoom').value.trim(),
           description: el.querySelector('input[name="fKind"]:checked').value
         };
+        if (body.description === 'makeup') {
+          const cid = q('#fCancelled')?.value;
+          if (!cid) throw new Error(mkOpts.length ? 'กรุณาเลือกคาบที่งดสอนที่จะชดเชย' : 'ยังไม่มีคาบงดสอนของวิชานี้ — ตั้งคาบที่ไม่ได้สอนเป็น “งดสอน” ก่อนเพิ่มคาบชดเชย');
+          const o = mkOpts.find((x) => String(x.id) === cid);
+          if (o && hoursBetween(a, b) > o.left) throw new Error(`ชั่วโมงชดเชยเกินชั่วโมงที่งด — คาบนี้ชดเชยได้อีก ${num(o.left)} ชม.`);
+          body.cancelledHistoryId = Number(cid);
+        }
         if (isNew && body.description === 'regular' && q('#fRepeat')?.checked) {
           if (!q('#fUntil').value || q('#fUntil').value < d) throw new Error('วันที่สิ้นสุดต้องไม่ก่อนวันของคาบแรก');
           body.repeatUntil = q('#fUntil').value;
         }
-        try { if (isNew) await api.createSchedule(body); else await api.updateSchedule(e.id, body); } catch (err) { throw new Error(errorText(err)); }
+        try { if (isNew) await api.createSchedule(body); else await api.updateSchedule(e.id, body); } catch (err) { throw new Error(friendlyError(err)); }
       }
     }
   });
@@ -462,6 +541,13 @@ async function initCalendar() {
 
   // คลิกคาบ = แก้ไข ; คลิกช่องว่างของวัน / ปุ่ม + = เพิ่ม (ลิงก์ "แบบฟอร์ม →" ไปหน้าสอนชดเชย)
   $('cal').addEventListener('click', (ev) => {
+    const mkf = ev.target.closest('[data-makeup-for]');
+    if (mkf) {
+      ev.preventDefault();
+      const off = events.find((x) => String(x.id) === mkf.dataset.makeupFor);
+      if (off) openEditor(null, null, { cancelled: off });
+      return;
+    }
     if (ev.target.closest('a')) return;
     const b = ev.target.closest('.ev');
     if (b) { const e = events.find((x) => String(x.id) === b.dataset.id); if (e) openEditor(e); return; }

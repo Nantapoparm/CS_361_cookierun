@@ -96,6 +96,7 @@
 .ev .orig { display: block; margin-top: 4px; font-size: 11.5px; color: var(--ink-faint); }
 .ev.off .orig { text-decoration: line-through; }
 .ev-link { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; text-decoration: underline; color: var(--ink); }
+.ev .ev-note { display: block; margin-top: 2px; font-size: 11.5px; color: var(--ink-muted); }
 /* สีประจำวิชาของ TA */
 .ev.c0, .k.c0 { background: var(--cal-lab-bg); border-left-color: var(--cal-lab); }
 .ev.c1, .k.c1 { background: var(--cal-makeup-bg); border-left-color: var(--cal-makeup); }
