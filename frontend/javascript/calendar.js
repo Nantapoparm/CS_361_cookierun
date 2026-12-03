@@ -388,7 +388,7 @@ async function openEditor(e, date, preset) {
         const hit = await findOverlap(q('#fDate').value, q('#fStart').value, q('#fEnd').value, e?.id);
         if (n !== seq) return;
         q('#fOverlap').hidden = !hit;
-        if (hit) q('#fOverlap').textContent = `⚠ เวลาชนกับ${student() ? (hit.courseName || 'งาน') : courseShort(hit)} ${timeRange(hit.startTime, hit.endTime)} ในวันเดียวกัน — ตรวจสอบก่อนบันทึก`;
+        if (hit) q('#fOverlap').innerHTML = icon('warn') + esc(`เวลาชนกับ${student() ? (hit.courseName || 'งาน') : courseShort(hit)} ${timeRange(hit.startTime, hit.endTime)} ในวันเดียวกัน — ตรวจสอบก่อนบันทึก`);
       };
       ['#fDate', '#fStart', '#fEnd'].forEach((s) => q(s).addEventListener('change', overlap));
       overlap();
@@ -440,11 +440,12 @@ async function openEditor(e, date, preset) {
         const showLeft = () => {
           const o = mkOpts.find((x) => String(x.id) === q('#fCancelled').value);
           const h = hoursBetween(q('#fStart').value, q('#fEnd').value);
-          q('#fCancelledHint').textContent = !mkOpts.length
+          const over = !!o && h > o.left;
+          q('#fCancelledHint').innerHTML = over ? icon('warn') + esc(`ชดเชยได้อีก ${num(o.left)} ชม. แต่คาบนี้ ${num(h)} ชม.`) : esc(!mkOpts.length
             ? `ยังไม่มีคาบงดสอนของวิชานี้ที่ชดเชยได้ — คลิกคาบที่ไม่ได้สอนในปฏิทินแล้วเลือก “งดสอน” ก่อน`
             : !o ? 'เลือกคาบที่ไม่ได้สอน ชั่วโมงชดเชยรวมต้องไม่เกินชั่วโมงที่งด'
-              : h > o.left ? `⚠ ชดเชยได้อีก ${num(o.left)} ชม. แต่คาบนี้ ${num(h)} ชม.` : `ชดเชยได้อีก ${num(o.left)} ชม.`;
-          q('#fCancelledHint').classList.toggle('warn-text', !!o && h > o.left);
+              : `ชดเชยได้อีก ${num(o.left)} ชม.`);
+          q('#fCancelledHint').classList.toggle('warn-text', over);
         };
         const syncMakeup = async () => {
           wrap.hidden = kindNow() !== 'makeup';

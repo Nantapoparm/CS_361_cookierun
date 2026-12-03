@@ -279,7 +279,7 @@ function renderEmpty() {
   $('title').textContent = 'สร้างคำขอ';
   $('saved').textContent = '';
   $('body').innerHTML = `<div class="card"><div class="state">
-      <span class="ic" aria-hidden="true">🗂️</span>
+      <span class="ic" aria-hidden="true">${icon('folder')}</span>
       <h3>ไม่มี${what}เดือน ${esc(thMonth(month))} ให้ดึงข้อมูล</h3>
       <p>Autofill ต้องใช้ข้อมูลจากปฏิทิน · เพิ่ม${what}ในปฏิทินก่อน หรือกรอกคำขอเองโดยไม่ใช้ autofill</p>
       <div class="state-btns">

@@ -37,7 +37,7 @@ function renderPreview() {
 
 function render() {
   if (!off.length && !mk.length) {
-    $('body').innerHTML = `<div class="card"><div class="state"><span class="ic" aria-hidden="true">📅</span>
+    $('body').innerHTML = `<div class="card"><div class="state"><span class="ic" aria-hidden="true">${icon('calendar')}</span>
       <h3>เดือน ${esc(thMonth(month))} ไม่มีคาบงดสอนหรือสอนชดเชย</h3>
       <p>ทำเครื่องหมาย “งดสอน” และเพิ่ม “สอนชดเชย” ในปฏิทินก่อน ระบบจะเติมแบบฟอร์มนี้ให้</p>
       <div class="state-btns"><a class="btn" href="calendar.html?month=${esc(month)}">ไปที่ปฏิทิน</a>
