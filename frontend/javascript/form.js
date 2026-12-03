@@ -246,7 +246,10 @@ function render() {
       : alertHtml('warn', `<b>Autofill จากปฏิทิน:</b> ดึง ${n} ${student() ? 'วันทำงาน' : 'คาบ'} ของเดือน ${esc(thMonth(month))} มาให้แล้ว ภาคการศึกษาและรอบเบิกระบบกำหนดให้อัตโนมัติ — ตรวจสอบและแก้ไขได้ก่อนดูตัวอย่าง PDF`,
         '<button type="button" class="link-btn" id="btnRefill">ดึงใหม่</button>');
 
-  $('body').innerHTML = `${banner}
+  // FB-04: เดือนละ 1 รอบ — บอกว่ายื่นวันนี้คำขอจะเข้ารอบเดือนไหน (ระบบจัดรอบจากวันที่ยื่น)
+  const round = editable() ? `<div class="section-gap">${alertHtml('info',
+    `<b>ยื่นวันนี้ คำขอจะเข้า${esc(periodTitle(period))}</b> · ระบบจัดรอบการเบิกให้อัตโนมัติจากวันที่ยื่น`)}</div>` : '';
+  $('body').innerHTML = `${banner}${round}
     <div class="form-layout section-gap">
       <section class="card">
         ${headHtml()}
