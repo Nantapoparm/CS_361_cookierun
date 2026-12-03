@@ -119,7 +119,9 @@ const normTerms = (list) => {
 /* ---------- รูปแบบข้อมูลที่หน้าเว็บใช้ ----------
    period (คาบในปฏิทิน, teaching_histories) = { historyId, date:'2026-09-07', startTime:'09:30', endTime:'12:30',
      kind:'regular'|'cancelled'|'makeup', courseId, courseName, section?, type:'lecture'|'lab', room, description,
-     offeringId?, instructorName? (TA) }
+     offeringId?, instructorName? (TA),
+     FB-01 คาบชดเชย: cancelledHistoryId (คาบที่งดสอนที่ชดเชย), cancelledStartTime ;
+           คาบงดสอน: makeupHours (ชดเชยไปแล้ว), remainingMakeupHours (ยังชดเชยได้) ; คาบอื่น = null }
    course (วิชาของผู้ใช้ในภาคนี้) = { offeringId, courseId, courseName, section?, type, room?, instructorName? }
    workDay (วันทำงาน นศ.ช่วยงาน, work_information) = { workId, offeringId, workDate, startTime, endTime, hours, Remark }
    claim = { claimId, status, printMethod, role, offeringId, courseId, courseName, section?, type, room?, instructorName?,
@@ -234,8 +236,10 @@ const api = {
     // courses = วิชาของผู้ใช้ ; allCourses = ทุกวิชาที่เปิดในภาค (ตัวเลือกตอนเพิ่มคาบ — Lambda เก่าไม่ส่งมา)
     return { month, periods, summary: d?.summary || [], courses: d?.courses?.length || d?.allCourses ? (d.courses || []) : coursesOf(periods), ...(d?.allCourses ? { allCourses: d.allCourses } : {}) };
   },
-  // body = { courseId, sessionId, startTime, endTime (ISO 8601), room, description = regular | cancelled | makeup, repeatUntil? (POST เท่านั้น) }
+  // body = { courseId, sessionId, startTime, endTime (ISO 8601), room, description = regular | cancelled | makeup, repeatUntil? (POST เท่านั้น),
+  //          cancelledHistoryId (บังคับเมื่อ description = makeup: historyId ของคาบงดสอน วิชาและ session เดียวกัน ชั่วโมงชดเชยรวมไม่เกินที่งด) }
   //        sessionId มาจาก courses[].sessionId ของ GET /schedule
+  //        คาบงดสอนเดิมแก้วิชา / วัน / เวลาไม่ได้ (409) ; ยกเลิกการงดไม่ได้ถ้ามีคาบชดเชยอ้างอยู่
   createSchedule:  (body)     => request('POST',   '/schedule', body),
   updateSchedule:  (id, body) => request('PUT',    `/schedule/${encodeURIComponent(id)}`, body),
   deleteSchedule:  (id)       => request('DELETE', `/schedule/${encodeURIComponent(id)}`),
@@ -648,10 +652,28 @@ async function mockRequest(method, path, body) {
   }
 
   /* ----- ปฏิทินคาบสอน ----- */
+  // FB-01: เติมข้อมูลการชดเชยแบบเดียวกับ Lambda getSchedule
+  const usedMakeup = (id, skipId) => db.schedule.filter((m) => m.cancelledHistoryId === id && m.historyId !== skipId).reduce((t, m) => t + hoursBetween(m.startTime, m.endTime), 0);
+  const withMakeup = (s) => {
+    if (s.kind === 'cancelled') { const used = usedMakeup(s.historyId); return { ...s, makeupHours: used, remainingMakeupHours: Math.max(0, hoursBetween(s.startTime, s.endTime) - used) }; }
+    const ref = s.kind === 'makeup' && db.schedule.find((x) => x.historyId === s.cancelledHistoryId);
+    return { ...s, makeupHours: null, remainingMakeupHours: null, cancelledHistoryId: ref ? ref.historyId : null, cancelledStartTime: ref ? `${ref.date}T${ref.startTime}:00` : null };
+  };
+  // คาบชดเชยต้องอ้างคาบงดสอนของตัวเอง วิชาเดียวกัน และชั่วโมงรวมไม่เกินที่งด
+  const checkMakeup = (v, b, hoursEach, count, skipId) => {
+    if (v.kind !== 'makeup') { if (b.cancelledHistoryId) throw bad('ระบุคาบที่งดสอนได้เฉพาะคาบสอนชดเชย'); return null; }
+    const ref = db.schedule.find((x) => x.owner === owner && x.historyId === Number(b.cancelledHistoryId));
+    if (!ref) throw bad('คาบสอนชดเชยต้องระบุคาบที่งดสอน');
+    if (ref.kind !== 'cancelled') throw bad('คาบที่เลือกไม่ใช่คาบงดสอน');
+    if (ref.offeringId !== v.c.offeringId) throw bad('คาบชดเชยต้องเป็นวิชาเดียวกับคาบที่งดสอน');
+    const limit = hoursBetween(ref.startTime, ref.endTime), used = usedMakeup(ref.historyId, skipId);
+    if (used + hoursEach * count > limit) throw conflict(`ชั่วโมงชดเชยรวมเกินชั่วโมงที่งดสอน ${num(limit)} ชม. (ชดเชยไปแล้ว ${num(used)} ชม.)`);
+    return ref.historyId;
+  };
   if (p === '/schedule' && method === 'GET') {
     const ym = q.get('month');
     if (!/^\d{4}-\d{2}$/.test(ym || '')) throw bad('month ต้องเป็นรูปแบบ YYYY-MM');
-    const periods = db.schedule.filter((s) => s.owner === owner && s.date.startsWith(ym)).map(({ owner: _, ...s }) => s);
+    const periods = db.schedule.filter((s) => s.owner === owner && s.date.startsWith(ym)).map(({ owner: _, ...s }) => withMakeup(s));
     const summary = [];
     periods.filter((s) => s.kind !== 'cancelled').forEach((s) => {
       let row = summary.find((x) => x.offeringId === s.offeringId);
@@ -680,11 +702,12 @@ async function mockRequest(method, path, body) {
       const v = checkBody(body, true);
       const dates = [v.date];
       if (body.repeatUntil) { const d = parseDay(v.date); for (;;) { d.setDate(d.getDate() + 7); if (isoDate(d) > body.repeatUntil) break; dates.push(isoDate(d)); } }
+      const cancelledHistoryId = checkMakeup(v, body, hoursBetween(v.startTime, v.endTime), dates.length);
       const rows = dates.map((date) => {
         const o = v.kind !== 'cancelled' && overlap(date, v.startTime, v.endTime);
         if (o) throw conflict(`เวลาทับกับคาบ ${o.courseId} วันที่ ${thDate(date)} ${timeRange(o.startTime, o.endTime)}`);
         if (monthLocked(v.c.offeringId, date.slice(0, 7))) throw conflict(`ยื่นคำขอของ ${courseShort(v.c)} เดือน ${thMonth(date.slice(0, 7))} แล้ว เพิ่มคาบไม่ได้`);
-        return { historyId: ++db.seq.history, owner, offeringId: v.c.offeringId, courseId: v.c.courseId, courseName: v.c.courseName, section: v.c.section, type: body.type || v.c.type, room: body.room || '', instructorName: v.c.instructorName || '', date, startTime: v.startTime, endTime: v.endTime, kind: v.kind, description: '' };
+        return { historyId: ++db.seq.history, owner, offeringId: v.c.offeringId, courseId: v.c.courseId, courseName: v.c.courseName, section: v.c.section, type: body.type || v.c.type, room: body.room || '', instructorName: v.c.instructorName || '', date, startTime: v.startTime, endTime: v.endTime, kind: v.kind, description: '', cancelledHistoryId };
       });
       db.schedule.push(...rows);
       return done(rows.map(({ owner: _, ...r }) => r));
@@ -695,9 +718,14 @@ async function mockRequest(method, path, body) {
     if (method === 'DELETE') { db.schedule.splice(db.schedule.indexOf(row), 1); return done({ historyId: row.historyId }); }
     if (method === 'PUT') {
       const v = checkBody(body, false);
+      if (row.kind === 'cancelled') {
+        if (v.c.offeringId !== row.offeringId || v.date !== row.date || v.startTime !== row.startTime || v.endTime !== row.endTime) throw conflict('คาบที่งดสอนแก้วิชา/วัน/เวลาไม่ได้ ทำได้แค่ยกเลิกการงดสอน');
+        if (v.kind !== 'cancelled' && usedMakeup(row.historyId)) throw conflict('ยกเลิกการงดสอนไม่ได้ เพราะมีคาบสอนชดเชยอ้างถึงคาบนี้อยู่ กรุณาลบคาบชดเชยก่อน');
+      }
+      const cancelledHistoryId = checkMakeup(v, { ...body, cancelledHistoryId: body.cancelledHistoryId ?? row.cancelledHistoryId }, hoursBetween(v.startTime, v.endTime), 1, row.historyId);
       const o = v.kind !== 'cancelled' && overlap(v.date, v.startTime, v.endTime, row.historyId);
       if (o) throw conflict(`เวลาทับกับคาบ ${o.courseId} ${timeRange(o.startTime, o.endTime)}`);
-      Object.assign(row, { offeringId: v.c.offeringId, courseId: v.c.courseId, courseName: v.c.courseName, section: v.c.section, type: body.type || row.type, room: body.room ?? row.room, date: v.date, startTime: v.startTime, endTime: v.endTime, kind: v.kind, description: '' });
+      Object.assign(row, { offeringId: v.c.offeringId, courseId: v.c.courseId, courseName: v.c.courseName, section: v.c.section, type: body.type || row.type, room: body.room ?? row.room, date: v.date, startTime: v.startTime, endTime: v.endTime, kind: v.kind, description: '', cancelledHistoryId });
       const { owner: _, ...r } = row;
       return done(r);
     }

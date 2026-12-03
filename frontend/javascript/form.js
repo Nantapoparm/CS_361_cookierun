@@ -31,7 +31,10 @@ function sourceOf(c) {
   }
   return monthData.periods.filter((p) => sameCourse(p, c) && p.kind !== 'cancelled').map((p) => ({
     workDate: p.date, startTime: p.startTime, endTime: p.endTime, hours: hoursBetween(p.startTime, p.endTime),
-    Remark: p.kind === 'makeup' ? `สอนชดเชย (${p.room || thDate(p.date)})`.slice(0, 50) : '', kind: p.kind
+    // FB-01: หมายเหตุบอกวันที่ของคาบที่งดสอน (คาบชดเชยเก่าที่ไม่ได้ผูกคาบงด ใช้แบบเดิม)
+    Remark: p.kind !== 'makeup' ? '' : p.cancelledStartTime
+      ? `สอนชดเชยวันที่ ${thDate(String(p.cancelledStartTime).slice(0, 10), false)}`.slice(0, 50)
+      : `สอนชดเชย (${p.room || thDate(p.date)})`.slice(0, 50), kind: p.kind
   }));
 }
 
