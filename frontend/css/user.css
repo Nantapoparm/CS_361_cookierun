@@ -87,6 +87,14 @@
 .cal-cell.out { background: #f9fafb; cursor: default; }
 .cal-cell.out .cal-num { color: #c3cad5; }
 .cal-num { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.cal-cell.holiday { background: #fafafa; }
+.cal-hol { display: block; margin: 4px 0 6px; padding: 3px 6px; border-radius: 6px; background: var(--cal-off-bg); color: var(--cal-off);
+  font-size: 11px; font-weight: 500; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+.cal-hol span { display: block; }
+.cal-hol span + span { margin-top: 2px; padding-top: 2px; border-top: 1px dashed rgba(220, 38, 38, .25); }
+.cal-day.holiday .cal-day-h { flex-wrap: wrap; }
+.cal-day-h .cal-hol { margin: 0; }
+.ev.hol { opacity: .6; }
 .cal-cell.today .cal-num { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink-900); color: #fff; }
 .cal-grid.week .cal-cell { min-height: 320px; }
 

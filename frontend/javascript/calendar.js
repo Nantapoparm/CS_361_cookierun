@@ -46,7 +46,7 @@ function eventsOf(data) {
 }
 // courses = วิชาของผู้ใช้ (สรุป / สี) ; allCourses = ทุกวิชาที่เปิดในภาค ใช้ในตัวเลือกวิชาตอนเพิ่มคาบ
 // (Lambda เก่าไม่ส่ง allCourses → ใช้ courses แทน)
-let events = [], courses = [], allCourses = [];
+let events = [], courses = [], allCourses = [], holidays = {};
 
 async function load(force = false) {
   $('msg').innerHTML = '';
@@ -55,6 +55,7 @@ async function load(force = false) {
     const months = view === 'week' ? [...new Set(weekDays().map((d) => d.slice(0, 7)))] : [month];
     const list = await Promise.all(months.map((m) => fetchMonth(m, force)));
     events = list.flatMap(eventsOf);
+    holidays = Object.assign({}, ...list.map(holidayMap));
     courses = list.find((d) => d.courses?.length)?.courses || (list.some((d) => d.allCourses) ? [] : courses);
     allCourses = list.find((d) => d.allCourses?.length)?.allCourses || courses;
     render();
@@ -108,8 +109,14 @@ function evHtml(e) {
   }
   const who = user.role === 'ta' && e.instructorName ? ` · ${shortName(e.instructorName)}` : (e.room ? ` · ${e.room}` : '');
   const color = user.role === 'ta' ? ` c${courseIdx(e) % 3}` : '';
-  return `<button ${attrs} class="ev${color}"><b>${esc(courseSec(e))}</b>${esc(t)}${esc(who)}${e.kind === 'regular' && e.description ? `<span class="orig">${esc(e.description)}</span>` : ''}</button>`;
+  // FB-05: คาบตามตารางที่ตรงวันหยุด ไม่นับชั่วโมง
+  const hol = e.kind === 'regular' && holidays[e.date];
+  return `<button ${attrs} class="ev${color}${hol ? ' hol' : ''}"><b>${esc(courseSec(e))}</b>${esc(t)}${esc(who)}${e.kind === 'regular' && e.description ? `<span class="orig">${esc(e.description)}</span>` : ''}${hol ? '<span class="ev-note">วันหยุด · ไม่นับชั่วโมง</span>' : ''}</button>`;
 }
+
+// FB-05: ป้ายวันหยุด — หลายวันหยุดในวันเดียว (คั่นด้วย " / ") แยกบรรทัดละชื่อ แสดงเต็มไม่ตัด
+const holHtml = (d) => (holidays[d]
+  ? `<span class="cal-hol">${String(holidays[d]).split(/\s*\/\s*/).filter(Boolean).map((n) => `<span>${esc(n)}</span>`).join('')}</span>` : '');
 
 function render() {
   $('title').textContent = view === 'month' ? thMonthLong(month) : weekTitle();
@@ -124,15 +131,15 @@ function render() {
     const head = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'].map((d) => `<div class="cal-dow">${d}</div>`).join('');
     const cells = days.map((d) => {
       const out = view === 'month' && d.slice(0, 7) !== month;
-      return `<div class="cal-cell${out ? ' out' : ''}${d === today ? ' today' : ''}" data-date="${d}">
-        <span class="cal-num">${parseDay(d).getDate()}</span>
+      return `<div class="cal-cell${out ? ' out' : ''}${d === today ? ' today' : ''}${holidays[d] ? ' holiday' : ''}" data-date="${d}">
+        <span class="cal-num">${parseDay(d).getDate()}</span>${holHtml(d)}
         ${(byDay[d] || []).map(evHtml).join('')}
       </div>`;
     }).join('');
     // มือถือ: รายการรายวันเฉพาะวันที่มีคาบ (และวันนี้)
-    const listDays = days.filter((d) => (view === 'week' || d.slice(0, 7) === month) && (byDay[d] || d === today));
-    const list = listDays.map((d) => `<li class="cal-day${d === today ? ' today' : ''}" data-date="${d}">
-        <div class="cal-day-h"><b>${esc(thDate(d))}</b>${d === today ? '<span class="tag">วันนี้</span>' : ''}</div>
+    const listDays = days.filter((d) => (view === 'week' || d.slice(0, 7) === month) && (byDay[d] || d === today || holidays[d]));
+    const list = listDays.map((d) => `<li class="cal-day${d === today ? ' today' : ''}${holidays[d] ? ' holiday' : ''}" data-date="${d}">
+        <div class="cal-day-h"><b>${esc(thDate(d))}</b>${d === today ? '<span class="tag">วันนี้</span>' : ''}${holHtml(d)}</div>
         ${(byDay[d] || []).map(evHtml).join('') || '<p class="cal-none">ยังไม่มีรายการ</p>'}
         <button type="button" class="cal-add" data-add="${d}">+ เพิ่มในวันนี้</button>
       </li>`).join('') || `<li class="cal-none">เดือนนี้ยังไม่มีรายการ</li>`;
@@ -170,7 +177,7 @@ function usualSlot(c) {
 function renderSide() {
   // สรุปเฉพาะเดือนที่แสดง (คาบที่ไม่ใช่งดสอน)
   const ym = view === 'month' ? month : weekDays()[3].slice(0, 7);
-  const inMonth = (cache[cacheKey(ym)] ? eventsOf(cache[cacheKey(ym)]) : events).filter((e) => e.date.startsWith(ym) && e.kind !== 'cancelled');
+  const inMonth = (cache[cacheKey(ym)] ? eventsOf(cache[cacheKey(ym)]) : events).filter((e) => e.date.startsWith(ym) && countsHours(e, holidays));
   const sumOf = (c) => {
     const list = inMonth.filter((e) => sameOffering(e, c));
     return { n: list.length, h: sumHours(list.map((e) => ({ hours: e.hours ?? hoursBetween(e.startTime, e.endTime) }))) };
@@ -256,7 +263,8 @@ const radio = (name, value, label, checked) => `<label class="opt"><input type="
 
 function periodForm(e, date, preset) {
   const isNew = !e;
-  const kind = e?.kind || (preset?.cancelled || (user.role === 'instructor' && date) ? 'makeup' : 'regular');
+  // เพิ่มคาบใหม่ = ตามตาราง ; สอนชดเชย เฉพาะเมื่อกด "+ สอนชดเชย" จากคาบงดสอน
+  const kind = e?.kind || (preset?.cancelled ? 'makeup' : 'regular');
   const ci = e ? pickIdx(e) : preset?.cancelled ? pickIdx(preset.cancelled) : 0;
   const c = pickCourses[ci] || {};
   return `<div class="form-2">
@@ -265,7 +273,8 @@ function periodForm(e, date, preset) {
       <select id="fCourse">${courseOptions(pickCourses, ci, periodLabel)}</select></div>
     <div class="field sys"><label for="fSec">Section</label><input id="fSec" value="${esc(c.section || '-')}" readonly></div>
     <div class="field"><label for="fRoom">ห้อง</label><input id="fRoom" value="${esc(e?.room ?? c.room ?? '')}" maxlength="50"></div>
-    <div class="field"><label for="fDate">วันที่</label><input type="date" id="fDate" value="${esc(e?.date || date || todayIso())}" required></div>
+    <div class="field"><label for="fDate">วันที่</label><input type="date" id="fDate" value="${esc(e?.date || date || todayIso())}" required>
+      <span class="hint warn-text" id="fDateHol" role="status" hidden></span></div>
     <div class="field"><span class="lbl">เวลา</span>
       <div class="time2"><input type="time" id="fStart" aria-label="เวลาเริ่ม" value="${esc(e?.startTime || c.startTime || '09:00')}"><span>–</span><input type="time" id="fEnd" aria-label="เวลาสิ้นสุด" value="${esc(e?.endTime || c.endTime || '12:00')}"></div>
       <span class="hint" id="fHours"></span><span class="hint warn-text" id="fOverlap" role="status" hidden></span></div>
@@ -296,6 +305,18 @@ function workForm(e, date) {
     <div class="field full"><label for="fDesc">หมายเหตุ (พิมพ์ลงแบบฟอร์ม ไม่เกิน 50 ตัวอักษร)</label>
       <input id="fDesc" maxlength="50" value="${esc(e?.Remark || '')}"></div>
   </div>`;
+}
+
+// FB-05: ชื่อวันหยุดของวันที่ (เดือนอื่นอ่านจาก GET /schedule ของเดือนนั้น) ; ไม่ใช่วันหยุด = ''
+async function holidayOf(date) {
+  if (!date) return '';
+  if (holidays[date]) return holidays[date];
+  try { return holidayMap(await fetchMonth(date.slice(0, 7)))[date] || ''; } catch { return ''; }
+}
+// กดวันหยุดในปฏิทิน → บอกว่าเป็นวันหยุดอะไร และเพิ่มคาบในวันนี้ไม่ได้
+function showHoliday(date) {
+  openModal({ eyebrow: `วันหยุด · ${thDateLong(date)}`, title: holidays[date],
+    lead: 'วันหยุดนักขัตฤกษ์ — เพิ่มคาบสอนหรือสอนชดเชยในวันนี้ไม่ได้', okText: 'ตกลง', noCancel: true });
 }
 
 // FB-01: คาบงดสอนของวิชานี้ (ภาคเดียวกัน ย้อน 3 เดือนถึงเดือนถัดไปจากวันที่เลือก) ที่ยังชดเชยได้
@@ -335,7 +356,7 @@ async function openEditor(e, date, preset) {
   if (!isNew && !allCourses.length) { toast('ยังไม่พบรายวิชาของภาคนี้ กรุณาติดต่อเจ้าหน้าที่', true); return; }
   pickCourses = allCourses;
   const c0 = e || pickCourses[0] || {};
-  let mkOpts = [];
+  let mkOpts = [], skippedHol = [];
   const what = student() ? 'วันทำงาน' : 'คาบสอน';
   const res = await openModal({
     wide: true,
@@ -360,6 +381,18 @@ async function openEditor(e, date, preset) {
       };
       ['#fDate', '#fStart', '#fEnd'].forEach((s) => q(s).addEventListener('change', overlap));
       overlap();
+      // FB-05: วันที่เลือกเป็นวันหยุด → บอกชื่อวันหยุด (บันทึกไม่ได้ ยกเว้นงดสอน)
+      if (q('#fDateHol')) {
+        let hSeq = 0;
+        const holHint = async () => {
+          const n = ++hSeq, name = await holidayOf(q('#fDate').value);
+          if (n !== hSeq) return;
+          q('#fDateHol').hidden = !name;
+          q('#fDateHol').textContent = name ? `วันหยุด: ${name} — เพิ่มคาบสอนหรือสอนชดเชยไม่ได้` : '';
+        };
+        q('#fDate').addEventListener('change', holHint);
+        holHint();
+      }
       const syncCourse = () => {
         const c = pickCourses[q('#fCourse').value] || {};
         if (q('#fSec')) q('#fSec').value = c.section || '-';
@@ -449,6 +482,12 @@ async function openEditor(e, date, preset) {
           room: q('#fRoom').value.trim(),
           description: el.querySelector('input[name="fKind"]:checked').value
         };
+        // FB-05: ไม่ให้เพิ่ม / ย้ายคาบไปวันหยุด ตรงกับ postSchedule / putSchedule (คาบที่ตรงวันหยุดอยู่แล้ว ยังแก้หรือตั้งเป็นงดสอนได้)
+        // "ทุกสัปดาห์" ไม่บล็อกถ้าวันแรกไม่ใช่วันหยุด — Lambda ข้ามสัปดาห์ที่ตรงวันหยุดให้
+        if (isNew || d !== e.date) {
+          const hol = await holidayOf(d);
+          if (hol) throw new Error(`${thDate(d)} เป็นวันหยุด (${hol}) — เพิ่มคาบสอนหรือสอนชดเชยในวันหยุดไม่ได้`);
+        }
         if (body.description === 'makeup') {
           const cid = q('#fCancelled')?.value;
           if (!cid) throw new Error(mkOpts.length ? 'กรุณาเลือกคาบที่งดสอนที่จะชดเชย' : 'ยังไม่มีคาบงดสอนของวิชานี้ — ตั้งคาบที่ไม่ได้สอนเป็น “งดสอน” ก่อนเพิ่มคาบชดเชย');
@@ -460,12 +499,15 @@ async function openEditor(e, date, preset) {
           if (!q('#fUntil').value || q('#fUntil').value < d) throw new Error('วันที่สิ้นสุดต้องไม่ก่อนวันของคาบแรก');
           body.repeatUntil = q('#fUntil').value;
         }
-        try { if (isNew) await api.createSchedule(body); else await api.updateSchedule(e.id, body); } catch (err) { throw new Error(friendlyError(err)); }
+        let res;
+        try { if (isNew) res = await api.createSchedule(body); else await api.updateSchedule(e.id, body); } catch (err) { throw new Error(friendlyError(err)); }
+        // FB-05: postSchedule ข้ามวันหยุดของ "ทุกสัปดาห์" ให้เอง และส่ง skippedHolidays [{ date, name }] กลับมา
+        skippedHol = (res?.skippedHolidays || []).map((h) => String(h.date).slice(0, 10));
       }
     }
   });
   if (res === true) {
-    toast(isNew ? `เพิ่ม${what}แล้ว` : `บันทึก${what}แล้ว`);
+    toast(isNew ? `เพิ่ม${what}แล้ว${skippedHol.length ? ` · ข้ามวันหยุด ${skippedHol.map((x) => thDate(x, false)).join(', ')}` : ''}` : `บันทึก${what}แล้ว`);
     clearCache();
     // บันทึกในอีกภาค → สลับปฏิทินไปภาคนั้น ให้เห็นคาบที่เพิ่งบันทึก
     if (savedSession && savedSession !== sessionId) setSession(savedSession); else load(true);
@@ -524,7 +566,7 @@ async function initCalendar() {
 
   const role = user.role;
   $('eyebrow').textContent = role === 'student_helper' ? 'ปฏิทินงาน' : `ปฏิทินคาบสอน (${role === 'ta' ? 'TA' : 'อาจารย์'})`;
-  $('lead').textContent = { instructor: 'คลิกคาบเพื่อแก้ไข · คลิกช่องว่างเพื่อเพิ่มคาบสอนชดเชย', ta: 'คาบ Lab ดึงจากรายวิชาที่ได้รับมอบหมาย · คลิกช่องว่างเพื่อเพิ่มชั่วโมง', student_helper: 'บันทึกชั่วโมงทำงานรายวัน' }[role];
+  $('lead').textContent = { instructor: 'คลิกคาบเพื่อแก้ไข หรือคลิกช่องว่างเพื่อเพิ่มคาบสอน ส่วนสอนชดเชยให้กดจากคาบที่งดสอน', ta: 'คาบ Lab ดึงจากรายวิชาที่ได้รับมอบหมาย · คลิกช่องว่างเพื่อเพิ่มชั่วโมง', student_helper: 'บันทึกชั่วโมงทำงานรายวัน' }[role];
   $('btnAdd').textContent = { instructor: '+ เพิ่มคาบสอน', ta: '+ เพิ่มชั่วโมง', student_helper: '+ เพิ่มวันทำงาน' }[role];
   $('btnMakeup').hidden = role !== 'instructor';
   $('btnMakeup').href = `makeup.html?month=${month}`;
@@ -552,9 +594,12 @@ async function initCalendar() {
     const b = ev.target.closest('.ev');
     if (b) { const e = events.find((x) => String(x.id) === b.dataset.id); if (e) openEditor(e); return; }
     const add = ev.target.closest('[data-add]');
-    if (add) { openEditor(null, add.dataset.add); return; }
-    const cell = ev.target.closest('.cal-cell:not(.out)');
-    if (cell) openEditor(null, cell.dataset.date);
+    const cell = !add && ev.target.closest('.cal-cell:not(.out)');
+    const day = add?.dataset.add || cell?.dataset.date;
+    if (!day) return;
+    // FB-05: วันหยุด → บอกชื่อวันหยุดแทนการเปิดฟอร์มเพิ่มคาบ (นศ.ช่วยงานยังเพิ่มวันทำงานได้)
+    if (holidays[day] && !student()) { showHoliday(day); return; }
+    openEditor(null, day);
   });
 
   try { [period, rates] = await Promise.all([api.getCurrentPeriod(), api.getRates()]); } catch (err) { console.warn(err); }

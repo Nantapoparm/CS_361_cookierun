@@ -240,7 +240,7 @@ function openModal(opt) {
       <div class="m-err" role="alert"></div>
       <div class="foot">
         ${opt.extra ? `<button type="button" class="btn ${opt.extra.cls || 'danger'} m-extra" data-m="extra">${esc(opt.extra.text)}</button>` : ''}
-        <button type="button" class="btn ghost" data-m="no">${esc(opt.cancelText || 'ยกเลิก')}</button>
+        ${opt.noCancel ? '' : `<button type="button" class="btn ghost" data-m="no">${esc(opt.cancelText || 'ยกเลิก')}</button>`}
         <button type="button" class="btn ${opt.okClass || ''}" data-m="ok">${esc(opt.okText || 'ยืนยัน')}</button>
       </div>
     </div>`;
